@@ -99,18 +99,6 @@ python app.py
 python -m unittest discover tests
 ```
 
-## CI/CD
-
-GitHub Actions workflow automatically:
-- Builds Docker image on push to main
-- Pushes to Docker Hub with date and `latest` tags
-- Creates GitHub release with Docker image artifact
-
-### Required Secrets
-
-- `DOCKERHUB_USERNAME` - Docker Hub username
-- `DOCKERHUB_PASSWORD` - Docker Hub password/token
-
 ## License
 
 MIT License
