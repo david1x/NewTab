@@ -7,9 +7,10 @@ A modern, customizable homepage manager with flip-card navigation and dynamic pa
 ## Features
 
 - 🎴 **Modern Flip Cards** - Premium glassmorphism interface with integrated tool labels
-- 📑 **Dynamic Pages** - Create custom pages and assign cards to multiple pages
+- 📑 **Dynamic Pages** - Create custom pages, assign cards to several of them, and give every page its own card order
 - 🔍 **Unified Search** - Sleek, single-pill search bar for a cleaner aesthetic
-- 🎨 **Customizable Cards** - Set custom images, colors, and multiple links per card
+- 🎨 **Customizable Cards** - Set images, colors, ready-made looks and multiple links per card, and hide the parts you do not need
+- 🖱️ **Drag and Drop** - Move cards, pages and links by dragging, or with the arrow keys
 - 📱 **Centered Responsive Layout** - Advanced CSS Grid with centered flex balancing for perfectly aligned rows
 - 🟢 **Service Status** - A green or red dot on each card shows if its first link answers (checked by the server, so in Docker `localhost` means the container)
 - ⚡ **Smart Pagination** - Smooth link pagination for cards with many URLs
@@ -35,16 +36,29 @@ The application comes with over 60 built-in presets for popular DevOps and IT to
 ### Using Docker Compose
 
 ```bash
-docker-compose up -d
+docker compose up -d --build
 ```
 
 The app will be available at `http://localhost:8200`
 
-### Using Docker Hub
+### Using Docker
 
 ```bash
-docker pull devopsteamsdb/devopsteamsdb:newtab_latest
-docker run -p 5000:5000 -v $(pwd)/data:/app/data devopsteamsdb/devopsteamsdb:newtab_latest
+docker build -t newtab .
+docker run -d --name newtab -p 8200:5000 -v "$(pwd)/data:/app/data" newtab
+```
+
+Without the `-v` option, all cards are lost when the container is removed.
+
+### Updating
+
+Cards, settings and images are stored in the `data` folder, not in the image, so an update keeps them. Make a copy of
+the folder first, just in case:
+
+```bash
+cp -a data data-backup
+git pull
+docker compose up -d --build
 ```
 
 ## Configuration
@@ -81,8 +95,10 @@ System presets are stored in `config/presets.json`. Code changes to presets are 
 ## Admin Panel
 
 Access the admin panel at `/admin` to:
-- Add/Edit/Delete cards
-- Manage pages
+- Add, edit, copy and delete cards. The editor has one tab for the name, links and logo, and one for the look
+- Apply only the look details you changed to all cards, after a confirmation that lists them
+- Change the order of the cards: choose a page, then drag. Other pages keep their own order
+- Add, rename, reorder and delete pages
 - Configure the search bar, layout, footer and service status dots
 - Download a backup and restore it (uploaded images are not included)
 
