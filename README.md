@@ -11,6 +11,7 @@ A modern, customizable homepage manager with flip-card navigation and dynamic pa
 - 🔍 **Unified Search** - Sleek, single-pill search bar for a cleaner aesthetic
 - 🎨 **Customizable Cards** - Set custom images, colors, and multiple links per card
 - 📱 **Centered Responsive Layout** - Advanced CSS Grid with centered flex balancing for perfectly aligned rows
+- 🟢 **Service Status** - A green or red dot on each card shows if its first link answers (checked by the server, so in Docker `localhost` means the container)
 - ⚡ **Smart Pagination** - Smooth link pagination for cards with many URLs
 
 ## Included Presets
@@ -37,7 +38,7 @@ The application comes with over 60 built-in presets for popular DevOps and IT to
 docker-compose up -d
 ```
 
-The app will be available at `http://localhost:5000`
+The app will be available at `http://localhost:8200`
 
 ### Using Docker Hub
 
@@ -52,7 +53,14 @@ docker run -p 5000:5000 -v $(pwd)/data:/app/data devopsteamsdb/devopsteamsdb:new
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `FLASK_ENV` | Flask environment (development/production) | development |
+| `ADMIN_PASSWORD` | Password for `/admin` and `/api`. When empty, anyone who can reach the site can edit it | empty |
+| `ADMIN_USERNAME` | User name for the admin login | `admin` |
+| `DATA_DIR` | Folder that holds the database and uploads | `data` |
+| `HOST` | Address for `python app.py`. Use `0.0.0.0` to allow other computers | `127.0.0.1` |
+| `PORT` | Port for `python app.py` | `8585` |
+| `FLASK_DEBUG` | Set to `1` for debug mode with `python app.py`. Never use it on a public server | off |
+
+Set `ADMIN_PASSWORD` on any server that other people can reach, and serve it over HTTPS.
 
 ### Data Persistence
 
@@ -62,6 +70,7 @@ The application uses a single volume mount for user data persistence:
 
 The `data` directory is structured as follows:
 - `data/database/data.json` - Stores cards, pages, and settings
+- `data/database/data.json.bak` - The data from before the last save, used if `data.json` is damaged
 - `data/uploads/` - Stores uploaded card images
 
 ### System Presets
@@ -74,7 +83,8 @@ System presets are stored in `config/presets.json`. Code changes to presets are 
 Access the admin panel at `/admin` to:
 - Add/Edit/Delete cards
 - Manage pages
-- Configure search bar settings
+- Configure the search bar, layout, footer and service status dots
+- Download a backup and restore it (uploaded images are not included)
 
 ## Development
 
@@ -82,8 +92,11 @@ Access the admin panel at `/admin` to:
 # Install dependencies
 pip install -r requirements.txt
 
-# Run locally
+# Run locally at http://localhost:8585
 python app.py
+
+# Run the tests
+python -m unittest discover tests
 ```
 
 ## CI/CD

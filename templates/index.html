@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
-	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
 
 	<title>{{ current_page.name }} - NewTab</title>
 	<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -15,30 +16,6 @@
 		const isDark = localStorage.getItem('darkMode') === 'true';
 		if (isDark) document.body.classList.add('dark-mode');
 
-		function updateTicker(isDark) {
-			const container = document.getElementById('ticker-container');
-			if (!container) return;
-			// Clear and recreate script to force re-render with new theme
-			container.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
-			const script = document.createElement('script');
-			script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js';
-			script.async = true;
-
-			const symbolsStr = document.getElementById('ticker-symbols-data').value;
-			const symbolsList = symbolsStr.split(',').map(s => s.trim()).filter(s => s);
-			const formattedSymbols = symbolsList.map(s => ({ "proName": s, "title": s }));
-
-			script.innerHTML = JSON.stringify({
-				"symbols": formattedSymbols,
-				"showSymbolLogo": true,
-				"isTransparent": false,
-				"displayMode": "adaptive",
-				"colorTheme": isDark ? "dark" : "light",
-				"locale": "en"
-			});
-			container.appendChild(script);
-		}
-
 		function updateDarkIcon(dark) {
 			const icon = document.getElementById('darkToggleIcon');
 			if (!icon) return;
@@ -47,7 +24,6 @@
 			} else {
 				icon.innerHTML = '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>';
 			}
-			updateTicker(dark);
 		}
 
 		document.addEventListener("DOMContentLoaded", () => {
@@ -77,14 +53,14 @@
 
 	{% if settings.search_enabled %}
 	<div class="search-container">
-		<div class="search-wrapper">
+		<div class="search-wrapper" style="width: {{ settings.search_width|int(600) }}px;">
 			<input type="text" id="searchinput" class="search-box" placeholder="{{ settings.search_placeholder }}">
 			<button id="searchButton" class="search-button">Search</button>
 		</div>
 	</div>
 
 	<script>
-		var searchBaseUrl = '{{ settings.search_base_url }}';
+		var searchBaseUrl = {{ settings.search_base_url|tojson }};
 		document.getElementById('searchButton').addEventListener('click', function () {
 			var query = document.getElementById('searchinput').value;
 			window.location.href = searchBaseUrl + encodeURIComponent(query);
@@ -109,7 +85,8 @@
 		{% set main_link = system.links[0].url if one_link else '#' %}
 
 		<div class="card-wrapper" data-index="{{ system._index }}" {% if one_link
-			%}onclick="if(!document.body.classList.contains('edit-mode'))window.open('{{ main_link }}')"
+			%}data-url="{{ main_link }}"
+			onclick="if(!document.body.classList.contains('edit-mode'))window.open(this.dataset.url, '_blank', 'noopener')"
 			style="cursor: pointer; --title-color-light: {{ system.get('title_text_light', '#1e293b') }}; --title-color-dark: {{ system.get('title_text_dark', '#e2e8f0') }}; --title-color: var(--title-color-light);"
 			{% else %}
 			style="--title-color-light: {{ system.get('title_text_light', '#1e293b') }}; --title-color-dark: {{ system.get('title_text_dark', '#e2e8f0') }}; --title-color: var(--title-color-light);"
@@ -120,10 +97,12 @@
 				<button class="edit-overlay-btn delete-btn" onclick="deleteCard({{ system._index }})"
 					title="Delete">🗑️</button>
 			</div>
-			<div class="flip-card">
+			{% set show_name = system.get('show_name', True) %}
+			{% set show_logo = system.get('show_logo', True) %}
+			<div class="flip-card{% if one_link and not system.get('flip_enabled', True) %} no-flip{% endif %}" {% if not show_name %}title="{{ system.name }}"{% endif %}>
 				<div class="flip-card-inner">
-					<div class="flip-card-front" style="background-color: {{ system.front_color|default('#ffffff') }};">
-						{% if system.tags or system.tag %}
+					<div class="flip-card-front{% if not show_logo %} no-logo{% endif %}" style="background-color: {{ system.front_color|default('#ffffff') }};">
+						{% if (system.tags or system.tag) and system.get('show_tags', True) %}
 						<div class="tags-container tags-{{ system.tag_position|default('top-right') }}">
 							{% if system.tags is iterable and system.tags is not string %}
 							{% for tag in system.tags %}
@@ -139,15 +118,22 @@
 						</div>
 						{% endif %}
 
-						{% if system.image.startswith('presets/') or system.image == 'generic.png' %}
-						<img src="{{ url_for('static', filename=system.image if system.image.startswith('presets/') else 'generic.png') }}"
-							alt="{{ system.name }}"
-							style="{% if system.image_mode == 'fit' %}max-width: {{ system.image_size|default('80') }}%; max-height: {{ (system.image_size|default('80')|int * 0.7)|int }}%;{% endif %}">
-						{% else %}
-						<img src="{{ url_for('uploaded_file', filename=system.image) }}" alt="{{ system.name }}"
-							style="{% if system.image_mode == 'fit' %}max-width: {{ system.image_size|default('80') }}%; max-height: {{ (system.image_size|default('80')|int * 0.7)|int }}%;{% endif %}">
+						{% if system._status_url %}
+						<span class="status-dot{% if system.tag_position == 'top-left' %} on-right{% endif %}" role="img"
+							aria-label="Checking" data-url="{{ system._status_url }}"></span>
 						{% endif %}
 
+						{% if not show_logo %}
+						{% elif system.image.startswith('presets/') or system.image == 'generic.png' %}
+						<img src="{{ url_for('static', filename=system.image if system.image.startswith('presets/') else 'generic.png') }}"
+							alt="{{ system.name }}"
+							{% if system.image_mode == 'cover' %}class="logo-cover"{% elif system.image_mode == 'custom' %}class="logo-custom" style="--logo-size: {{ system.image_size|default('80')|int }}%"{% elif system.image_mode == 'fit' %}style="max-width: {{ system.image_size|default('80') }}%; max-height: {{ (system.image_size|default('80')|int * 0.7)|int }}%;"{% endif %}>
+						{% else %}
+						<img src="{{ url_for('uploaded_file', filename=system.image) }}" alt="{{ system.name }}"
+							{% if system.image_mode == 'cover' %}class="logo-cover"{% elif system.image_mode == 'custom' %}class="logo-custom" style="--logo-size: {{ system.image_size|default('80')|int }}%"{% elif system.image_mode == 'fit' %}style="max-width: {{ system.image_size|default('80') }}%; max-height: {{ (system.image_size|default('80')|int * 0.7)|int }}%;"{% endif %}>
+						{% endif %}
+
+						{% if show_name %}
 						<div class="card-title" style="
 							color: var(--title-color);
 							{% if not system.get('title_bg_enabled', True) %}
@@ -158,6 +144,7 @@
 							background: color-mix(in srgb, {{ bg_color }} {{ bg_opacity }}%, transparent);
 							{% endif %}
 						">{{ system.name }}</div>
+						{% endif %}
 					</div>
 					<div class="flip-card-back" style="background-color: {{ system.back_color|default('#000000') }};">
 						{% if one_link %}
@@ -168,7 +155,7 @@
 								onclick="event.stopPropagation(); paginateLinks(this, -1);">&#8249;</button>
 							<div class="links-container">
 								{% for link in system.links %}
-								<a href="{{ link.url }}" target="_blank" class="paginated-link"
+								<a href="{{ link.url }}" target="_blank" rel="noopener" class="paginated-link"
 									data-index="{{ loop.index0 }}" onclick="event.stopPropagation();">{{ link.text
 									}}</a>
 								{% endfor %}
@@ -179,7 +166,7 @@
 						{% else %}
 						<div class="element">
 							{% for link in system.links %}
-							<a href="{{ link.url }}" target="_blank">{{ link.text }}</a>
+							<a href="{{ link.url }}" target="_blank" rel="noopener">{{ link.text }}</a>
 							{% endfor %}
 						</div>
 						{% endif %}
@@ -243,6 +230,32 @@
 			else if (e.key === 'Escape' && document.body.classList.contains('edit-mode')) toggleEditMode();
 		});
 
+		// ========== SERVICE STATUS ==========
+		async function updateStatus() {
+			const dots = document.querySelectorAll('.status-dot');
+			if (!dots.length) return;
+			let wait = 60000;
+			// No need to check while nobody looks at the page
+			if (!document.hidden) {
+				let result = {};
+				try {
+					const response = await fetch('/status?page=' + encodeURIComponent({{ current_page.id|tojson }}));
+					if (response.ok) result = await response.json();
+				} catch { /* the NewTab server itself does not answer, so nothing is known */ }
+				dots.forEach(dot => {
+					const works = result[dot.dataset.url];
+					dot.classList.toggle('is-up', works === true);
+					dot.classList.toggle('is-down', works === false);
+					dot.setAttribute('aria-label', works === true ? 'Works' : works === false ? 'Does not answer' : 'Checking');
+				});
+				if (Object.values(result).includes(null)) wait = 2000;
+			}
+			clearTimeout(updateStatus.timer);
+			updateStatus.timer = setTimeout(updateStatus, wait);
+		}
+		updateStatus();
+		document.addEventListener('visibilitychange', () => { if (!document.hidden) updateStatus(); });
+
 		// ========== EDIT MODE ==========
 		let sortableInstance = null;
 
@@ -269,49 +282,41 @@
 			}
 		}
 
+		let cardsVersion = {{ cards_version|tojson }};
+
 		function saveOrder() {
+			// The version changes after each save, so wait for it before the next drag
+			if (sortableInstance) sortableInstance.option('disabled', true);
 			const cards = document.querySelectorAll('#gridContainer > .card-wrapper');
 			const order = Array.from(cards).map(c => parseInt(c.dataset.index));
 			fetch('/api/reorder', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ order })
-			}).then(r => {
+				body: JSON.stringify({ order, page: {{ current_page.id|tojson }}, version: cardsVersion })
+			}).then(async r => {
 				if (!r.ok) {
-					console.error('Reorder failed');
+					alert('The new order was not saved, because the cards were changed in another window. The page will reload.');
+					window.location.reload();
 				} else {
-					const sortedOrder = [...order].sort((a, b) => a - b);
-					Array.from(cards).forEach((c, i) => {
-						const newIdx = sortedOrder[i];
-						c.dataset.index = newIdx;
-						const editBtn = c.querySelector('.edit-btn');
-						if (editBtn) editBtn.href = editBtn.href.replace(/#edit-\d+/, '#edit-' + newIdx);
-						const delBtn = c.querySelector('.delete-btn');
-						if (delBtn) delBtn.setAttribute('onclick', `deleteCard(${newIdx})`);
-					});
+					cardsVersion = (await r.json()).version;
 				}
+			}).catch(() => {
+				alert('The new order was not saved. Check that the server is running.');
+				window.location.reload();
+			}).finally(() => {
+				if (sortableInstance) sortableInstance.option('disabled', false);
 			});
 		}
 
 		function deleteCard(index) {
 			if (!confirm('Delete this card?')) return;
-			fetch('/admin/delete/' + index, { method: 'POST' })
-				.then(() => window.location.reload());
+			fetch('/admin/delete/' + index, { method: 'POST', body: new URLSearchParams({ version: cardsVersion }) })
+				.then(r => {
+					if (r.url.includes('msg=stale')) alert('The cards were changed in another window, so nothing was deleted. The page will reload.');
+					window.location.reload();
+				});
 		}
 	</script>
-
-	{% if settings.ticker_enabled %}
-	<input type="hidden" id="ticker-symbols-data"
-		value="{{ settings.ticker_symbols|default('AAPL, MSFT, TSLA, SPY, QQQ') }}">
-	<div id="ticker-container" class="tradingview-widget-container"
-		style="position: fixed; bottom: 0; left: 0; right: 0; z-index: 1000; height: 46px;">
-	</div>
-	<style>
-		.footer {
-			padding-bottom: calc(40px + 46px) !important;
-		}
-	</style>
-	{% endif %}
 
 	{% if settings.get('footer_enabled', True) %}
 	<div class="footer">

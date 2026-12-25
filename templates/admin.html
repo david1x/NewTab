@@ -1,10 +1,27 @@
+{% macro color_field(label, name, id, value) %}
+<div class="color-field" role="group" aria-label="{{ label }}">
+    <span>{{ label }}</span>
+    <div class="swatches">
+        {% for color, color_name in [('#ffffff', 'White'), ('#e2e8f0', 'Light gray'), ('#1e293b', 'Dark blue'), ('#000000', 'Black'),
+            ('#2563eb', 'Blue'), ('#16a34a', 'Green'), ('#f59e0b', 'Orange'), ('#dc2626', 'Red')] %}
+        <button type="button" class="swatch" style="background: {{ color }}" data-color="{{ color }}" title="{{ color_name }}"
+            aria-label="{{ color_name }}" onclick="pickColor(this)"></button>
+        {% endfor %}
+        <label class="swatch custom-swatch" title="Choose any other color">
+            <input type="color" name="{{ name }}" id="{{ id }}" value="{{ value }}" class="color-input"
+                aria-label="Other color" oninput="updatePreview()"></label>
+    </div>
+</div>
+{% endmacro %}
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Admin - NewTab</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js" defer></script>
 </head>
 
 <body class="admin-body">
@@ -31,7 +48,7 @@
     <nav class="navbar navbar-fixed">
         <div class="nav-links">
             {% for page in pages %}
-            <a href="/?page={{ page.id }}" class="nav-link">{{ page.name }}</a>
+            <a href="/?page={{ page.id }}" class="nav-link" data-page="{{ page.id }}">{{ page.name }}</a>
             {% endfor %}
             <a href="{{ url_for('admin') }}" class="nav-link active">Admin</a>
         </div>
@@ -44,9 +61,10 @@
 
     <div class="admin-container">
         <!-- ========== TAB MENU ========== -->
-        <div class="admin-tabs">
-            <button class="admin-tab-btn active" onclick="switchTab('cards')">
-                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+        <div class="admin-tabs" role="tablist">
+            <button class="admin-tab-btn active" type="button" role="tab" data-tab="cards"
+                aria-controls="tab-cards" onclick="switchTab('cards')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                     stroke-linejoin="round" style="margin-right: 8px;">
                     <rect x="3" y="3" width="7" height="7"></rect>
                     <rect x="14" y="3" width="7" height="7"></rect>
@@ -55,16 +73,18 @@
                 </svg>
                 Manage Cards
             </button>
-            <button class="admin-tab-btn" onclick="switchTab('pages')">
-                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+            <button class="admin-tab-btn" type="button" role="tab" data-tab="pages"
+                aria-controls="tab-pages" onclick="switchTab('pages')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                     stroke-linejoin="round" style="margin-right: 8px;">
                     <path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"></path>
                     <polyline points="13 2 13 9 20 9"></polyline>
                 </svg>
                 Dashboard Pages
             </button>
-            <button class="admin-tab-btn" onclick="switchTab('settings')">
-                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+            <button class="admin-tab-btn" type="button" role="tab" data-tab="settings"
+                aria-controls="tab-settings" onclick="switchTab('settings')">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                     stroke-linejoin="round" style="margin-right: 8px;">
                     <circle cx="12" cy="12" r="3"></circle>
                     <path
@@ -75,398 +95,331 @@
             </button>
         </div>
 
+        <div id="adminMessage" class="admin-message" role="status" hidden></div>
+
         <!-- ========== TAB: CARDS ========== -->
         <div id="tab-cards" class="admin-tab-content" style="display: block;">
-            <!-- ========== CARD FORM ========== -->
-            <h2 id="formTitle" class="admin-h2">Add New Card</h2>
+            <!-- ========== CARDS LIST ========== -->
+            <div id="cardsList">
+                <div class="list-toolbar">
+                    <h2 class="admin-h2">Cards <span class="count-label" id="cardCount"></span></h2>
+                    <input type="search" id="cardFilter" class="filter-input" placeholder="Search cards..."
+                        aria-label="Search cards">
+                    <select id="pageFilter" class="admin-select" aria-label="Show cards of page">
+                        <option value="">All pages</option>
+                        {% for page in pages %}
+                        <option value="{{ page.id }}">{{ page.name }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="button" class="btn" onclick="startAdd()">+ Add card</button>
+                </div>
+                <p class="settings-hint" id="orderHint">Drag a card by its handle to change its place on this page. Other
+                    pages keep their own order.</p>
+                <p class="settings-hint" id="choosePageHint">Every page has its own order. To change it, choose a page:
+                    {% for page in pages %}
+                    <button type="button" class="btn btn-secondary btn-small" dir="auto" data-page="{{ page.id }}"
+                        onclick="showPageCards(this.dataset.page)">{{ page.name }}</button>
+                    {% endfor %}
+                </p>
+
+                <div id="cardsBody" class="sort-list">
+                    {% for system in systems %}
+                    <div class="card-row list-row" data-index="{{ loop.index0 }}" data-name="{{ system.name }}"
+                        data-pages='{{ system.pages|tojson }}'
+                        data-page-order='{{ system.get('page_order', {})|tojson }}'
+                        data-search="{{ system.name|lower }} {{ (system.tags or [system.tag or ''])|join(' ')|lower }} {% for l in system.links %}{{ l.text|lower }} {{ l.url|lower }} {% endfor %}">
+                    <button type="button" class="drag-handle" title="Drag to move, or use the up and down arrow keys"
+                        aria-label="Move {{ system.name }}">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                            <circle cx="5" cy="3" r="1.5" /><circle cx="11" cy="3" r="1.5" />
+                            <circle cx="5" cy="8" r="1.5" /><circle cx="11" cy="8" r="1.5" />
+                            <circle cx="5" cy="13" r="1.5" /><circle cx="11" cy="13" r="1.5" />
+                        </svg>
+                    </button>
+                    <img src="{% if system.image.startswith('presets/') or system.image == 'generic.png' %}{{ url_for('static', filename=system.image) }}{% else %}{{ url_for('uploaded_file', filename=system.image) }}{% endif %}"
+                        alt="" class="row-image" loading="lazy">
+                    <div class="row-main">
+                        <strong dir="auto">{{ system.name }}</strong>
+                        <span class="row-details" dir="auto">{{ (system.tags or ([system.tag] if system.tag else []))|join(' · ') }}</span>
+                    </div>
+                    <div class="row-pages">
+                        {% for page in pages if page.id in system.pages %}
+                        <span class="page-chip" dir="auto">{{ page.name }}</span>
+                        {% endfor %}
+                    </div>
+                    <span class="row-links" title="{% for l in system.links %}{{ l.text }}{% if not loop.last %}, {% endif %}{% endfor %}">{{ system.links|length }} link{{ '' if system.links|length == 1 else 's' }}</span>
+                    <div class="row-actions">
+                        <button type="button" class="btn btn-secondary edit-btn btn-small"
+                            data-name="{{ system.name }}"
+                            data-tags='{{ (system.tags if system.tags else [system.tag] if system.tag else [])|tojson|e }}'
+                            data-tag-bg-color="{{ system.tag_bg_color|default('#0f172a') }}"
+                            data-tag-opacity="{{ system.tag_opacity|default(80) }}"
+                            data-tag-position="{{ system.tag_position|default('top-right') }}"
+                            data-show-name="{{ system.get('show_name', True)|tojson }}"
+                            data-show-logo="{{ system.get('show_logo', True)|tojson }}"
+                            data-show-tags="{{ system.get('show_tags', True)|tojson }}"
+                            data-show-status="{{ system.get('show_status', True)|tojson }}"
+                            data-flip-enabled="{{ system.get('flip_enabled', True)|tojson }}"
+                            data-title-bg-enabled="{{ 'true' if system.get('title_bg_enabled', True) else 'false' }}"
+                            data-title-bg-color="{{ system.get('title_bg_color', '#ffffff') }}"
+                            data-title-bg-opacity="{{ system.get('title_bg_opacity', 80) }}"
+                            data-title-text-light="{{ system.get('title_text_light', '#1e293b') }}"
+                            data-title-text-dark="{{ system.get('title_text_dark', '#e2e8f0') }}"
+                            data-color="{{ system.back_color|default('#000000') }}"
+                            data-image="{{ system.image }}"
+                            data-image-mode="{{ system.image_mode|default('fill') }}"
+                            data-front-color="{{ system.front_color|default('#11161F') }}"
+                            data-image-size="{{ system.image_size|default('80') }}"
+                            data-links='{{ system.links|tojson|e }}'
+                            data-pages='{{ system.pages|tojson|e }}'>Edit</button>
+                        <button type="button" class="btn btn-secondary btn-small" onclick="cardAction(this, 'duplicate')">Copy</button>
+                        <button type="button" class="btn btn-danger btn-small" onclick="cardAction(this, 'delete')">Delete</button>
+                    </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                <p id="cardsEmpty" class="empty-note" hidden>No cards to show.</p>
+                <form id="cardActionForm" method="POST" hidden>
+                    <input type="hidden" name="version">
+                </form>
+            </div>
+
+            <!-- ========== CARD EDITOR ========== -->
+            <div id="cardEditor" hidden>
+            <div class="editor-top">
+                <h2 id="formTitle" class="admin-h2">Add card</h2>
+                <button type="button" class="back-link" onclick="closeEditor()">&larr; Back to cards</button>
+            </div>
+
+            <div class="editor-tabs" role="tablist">
+                <button type="button" role="tab" data-panel="details" aria-controls="panelDetails"
+                    onclick="showEditorTab('details', true)">Name, links and logo</button>
+                <button type="button" role="tab" data-panel="look" aria-controls="panelLook"
+                    onclick="showEditorTab('look', true)">Look</button>
+            </div>
 
             <div class="card-editor-split">
-                <div class="card-editor-form">
-                    <form id="systemForm" action="{{ url_for('add_system') }}" method="POST"
-                        enctype="multipart/form-data">
-                        <input type="hidden" name="return_page" id="returnPageInput" value="1">
-                        <input type="hidden" name="return_url" id="returnUrlInput"
-                            value="{{ request.args.get('return_url', '') }}">
-                        <details class="admin-category" open>
-                            <summary class="admin-category-header">General Settings</summary>
-                            <div class="admin-category-content">
-                                <div class="form-group">
-                                    <label class="admin-label">Use Preset (optional)</label>
-                                    <input type="text" id="presetSearch" placeholder="Search presets..."
-                                        class="page-input" style="width: 100%; margin-bottom: 5px;"
-                                        oninput="filterPresets(this.value)">
-                                    <select id="presetSelect" class="admin-select" onchange="applyPreset(this.value)">
-                                        <option value="">-- Custom Card --</option>
-                                        {% for preset in presets|sort(attribute='name') %}
-                                        <option value="{{ preset.id }}" data-image="{{ preset.image }}"
-                                            data-image-mode="{{ preset.image_mode }}"
-                                            data-image-size="{{ preset.image_size }}"
-                                            data-back-color="{{ preset.back_color }}"
-                                            data-front-color="{{ preset.front_color }}" data-name="{{ preset.name }}">
-                                            {{ preset.name }}{% if preset.builtin %} (built-in){% endif %}
-                                        </option>
-                                        {% endfor %}
-                                    </select>
-                                </div>
+                <form id="systemForm" class="card-editor-form" action="{{ url_for('add_system') }}" method="POST"
+                    enctype="multipart/form-data">
+                    <input type="hidden" name="version" value="{{ cards_version }}">
+                    <input type="hidden" name="return_url" id="returnUrlInput"
+                        value="{{ request.args.get('return_url', '') }}">
+                    <input type="hidden" name="pasted_image" id="pastedImage">
+                    <input type="hidden" name="preset_image" id="presetImageInput">
 
-                                <div class="form-group">
-                                    <label class="admin-label">Card Name</label>
-                                    <input type="text" name="name" id="nameInput" required oninput="updatePreview()">
-                                </div>
-                            </div>
-                        </details>
+                    <div id="panelDetails" role="tabpanel">
+                    <section class="editor-section">
+                        <label class="editor-heading" for="nameInput">Name</label>
+                        <input type="text" name="name" id="nameInput" required dir="auto" autocomplete="off"
+                            placeholder="e.g. Grafana" oninput="filterLogos(); updatePreview()">
+                    </section>
 
-                        <details class="admin-category">
-                            <summary class="admin-category-header">Appearance & Styling</summary>
-                            <div class="admin-category-content">
+                    <section class="editor-section">
+                        <label class="editor-heading" for="tagInput">Tags (optional)</label>
+                        <input type="text" name="tag" id="tagInput" placeholder="e.g. PROD, v4.10 (separate with commas)" dir="auto"
+                            autocomplete="off" oninput="updatePreview()">
+                    </section>
 
-                                <div class="form-group">
-                                    <label class="admin-label">Tags / Versions (comma separated)</label>
-                                    <input type="text" name="tag" id="tagInput" placeholder="e.g. v4.10, PROD"
-                                        oninput="updatePreview()">
-                                    <div style="display: flex; gap: 12px; margin-top: 8px; align-items: center;">
-                                        <div>
-                                            <label class="admin-label"
-                                                style="font-size: 12px; margin-bottom: 4px;">Color</label>
-                                            <input type="color" name="tag_bg_color" id="tagBgColorInput" value="#0f172a"
-                                                class="color-input" style="width: 50px; height: 30px;"
-                                                oninput="updatePreview()">
-                                        </div>
-                                        <div>
-                                            <label class="admin-label"
-                                                style="font-size: 12px; margin-bottom: 4px;">Opacity</label>
-                                            <div style="display: flex; align-items: center; gap: 4px;">
-                                                <input type="range" name="tag_opacity" id="tagOpacityInput" value="80"
-                                                    min="0" max="100" style="width: 60px;"
-                                                    oninput="document.getElementById('tagOpacityVal').innerText = this.value; updatePreview()">
-                                                <span id="tagOpacityVal"
-                                                    style="font-size: 11px; color: #a1a1aa; width: 20px;">80</span>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <label class="admin-label"
-                                                style="font-size: 12px; margin-bottom: 4px;">Position</label>
-                                            <select name="tag_position" id="tagPositionInput" class="admin-select"
-                                                style="width: 130px; margin: 0; padding: 6px;"
-                                                onchange="updatePreview()">
-                                                <option value="top-right">Top Right</option>
-                                                <option value="top-left">Top Left</option>
-                                                <option value="bottom-right">Bottom Right</option>
-                                                <option value="bottom-left">Bottom Left</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                </div>
+                    <section class="editor-section">
+                        <span class="editor-heading">Links</span>
+                        <p class="settings-hint">With one link, a click on the card opens it. With more, each link gets a
+                            button on the back of the card.</p>
+                        <div id="linksContainer"></div>
+                        <button type="button" class="btn btn-secondary btn-small" onclick="addLinkRow(); focusLastLink()">+
+                            Add another link</button>
+                    </section>
 
-                                <div class="form-group"
-                                    style="border-top: 1px solid rgba(255,255,255,0.1); padding-top: 15px; margin-top: 5px;">
-                                    <label class="admin-label">Card Title Customization</label>
-                                    <div style="display: flex; align-items: center; margin-bottom: 8px;">
-                                        <input type="checkbox" name="title_bg_enabled" id="titleBgEnabledInput" checked
-                                            onchange="toggleTitleBgInputs(); updatePreview();">
-                                        <label for="titleBgEnabledInput"
-                                            style="font-size: 13px; color: #a1a1aa; margin-left: 8px; cursor: pointer;">Enable
-                                            Background
-                                            Pill</label>
-                                    </div>
-                                    <div style="display: flex; gap: 12px; align-items: center;">
-                                        <div id="titleBgOptions" style="display: flex; gap: 12px; align-items: center;">
-                                            <div>
-                                                <label class="admin-label"
-                                                    style="font-size: 12px; margin-bottom: 4px;">Bg
-                                                    Color</label>
-                                                <input type="color" name="title_bg_color" id="titleBgColorInput"
-                                                    value="#ffffff" class="color-input"
-                                                    style="width: 50px; height: 30px;" oninput="updatePreview()">
-                                            </div>
-                                            <div>
-                                                <label class="admin-label"
-                                                    style="font-size: 12px; margin-bottom: 4px;">Bg
-                                                    Opacity</label>
-                                                <div style="display: flex; align-items: center; gap: 4px;">
-                                                    <input type="range" name="title_bg_opacity" id="titleBgOpacityInput"
-                                                        value="80" min="0" max="100" style="width: 60px;"
-                                                        oninput="document.getElementById('titleBgOpacityVal').innerText = this.value; updatePreview()">
-                                                    <span id="titleBgOpacityVal"
-                                                        style="font-size: 11px; color: #a1a1aa; width: 20px;">80</span>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <label class="admin-label" style="font-size: 12px; margin-bottom: 4px;">Text
-                                                (Light
-                                                M)</label>
-                                            <input type="color" name="title_text_light" id="titleTextLightInput"
-                                                value="#1e293b" class="color-input" style="width: 50px; height: 30px;"
-                                                oninput="updatePreview()">
-                                        </div>
-                                        <div>
-                                            <label class="admin-label" style="font-size: 12px; margin-bottom: 4px;">Text
-                                                (Dark
-                                                M)</label>
-                                            <input type="color" name="title_text_dark" id="titleTextDarkInput"
-                                                value="#e2e8f0" class="color-input" style="width: 50px; height: 30px;"
-                                                oninput="updatePreview()">
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <details class="admin-category">
-                                    <summary class="admin-category-header">Image Settings</summary>
-                                    <div class="admin-category-content">
-                                        <div class="form-group">
-                                            <label class="admin-label">Image (Upload new to replace)</label>
-                                            <input type="file" name="image_file" accept="image/*" id="fileInput">
-                                            <div class="paste-area" id="pasteArea" tabindex="0">
-                                                Click here and Paste (Ctrl+V) an image, or Drag & Drop
-                                            </div>
-                                            <input type="hidden" name="pasted_image" id="pastedImage">
-                                            <input type="hidden" name="preset_image" id="presetImageInput">
-                                            <div id="preview" class="preview-container"></div>
-                                        </div>
-
-                                        <div class="form-group">
-                                            <label class="admin-label">Card Back Color</label>
-                                            <input type="color" name="back_color" id="colorInput" value="#000000"
-                                                class="color-input" oninput="updatePreview()">
-                                        </div>
-
-                                        <div class="form-group">
-                                            <label class="admin-label">Image Display Mode</label>
-                                            <select name="image_mode" id="imageModeInput" class="admin-select"
-                                                onchange="updatePreview(); toggleFrontColor();">
-                                                <option value="fill">Fill (cover entire card)</option>
-                                                <option value="fit">Fit (show full image)</option>
-                                            </select>
-                                        </div>
-
-                                        <div class="form-group" id="frontColorGroup">
-                                            <label class="admin-label">Card Front Color (For 'Fit' mode)</label>
-                                            <input type="color" name="front_color" id="frontColorInput" value="#11161F"
-                                                class="color-input" oninput="updatePreview()">
-                                        </div>
-
-                                        <div class="form-group" id="imageSizeGroup">
-                                            <label class="admin-label">Image Size: <span
-                                                    id="imageSizeValue">80</span>%</label>
-                                            <input type="range" name="image_size" id="imageSizeInput" min="20" max="100"
-                                                value="80" class="image-size-input"
-                                                oninput="document.getElementById('imageSizeValue').textContent = this.value; updatePreview();">
-                                        </div>
-                                    </div>
-                                </details>
-
-                                <details class="admin-category">
-                                    <summary class="admin-category-header">Links & Pages</summary>
-                                    <div class="admin-category-content">
-
-                                        <div class="form-group">
-                                            <label class="admin-label">Assign to Pages</label>
-                                            <div class="checkbox-group" id="pagesCheckboxes">
-                                                {% for page in pages %}
-                                                <label>
-                                                    <input type="checkbox" name="assigned_pages[]" value="{{ page.id }}"
-                                                        {% if page.id=='default' %}checked{% endif %}>
-                                                    {{ page.name }}
-                                                </label>
-                                                {% endfor %}
-                                            </div>
-                                        </div>
-
-                                        <div class="form-group">
-                                            <label class="admin-label">Links</label>
-                                            <div id="linksContainer">
-                                                <div class="link-row">
-                                                    <input type="text" name="link_text[]"
-                                                        placeholder="Link Text (e.g. Jira)" required
-                                                        oninput="updatePreview()">
-                                                    <input type="text" name="link_url[]"
-                                                        placeholder="URL (e.g. https://...)" required>
-                                                </div>
-                                            </div>
-                                            <button type="button" class="btn btn-secondary btn-small"
-                                                onclick="addLinkRow()">+ Add Another
-                                                Link</button>
-                                        </div>
-                                    </div>
-                                </details>
-
-                            </div>
-                        </details>
-
-                        <button type="submit" class="btn" id="submitBtn">Add Card</button>
-                        <button type="button" class="btn btn-secondary btn-cancel" id="cancelBtn"
-                            onclick="cancelEdit()">Cancel
-                            Edit</button>
-                    </form>
-                </div>
-
-                <div class="card-editor-preview">
-                    <div class="preview-label">Live Preview (hover to flip)</div>
-                    <div class="preview-card">
-                        <div class="preview-card-inner">
-                            <div class="preview-front">
-                                <img id="previewImage" src="{{ url_for('static', filename='generic.png') }}"
-                                    alt="Preview">
-                                <div class="card-title" id="previewTitle">Card Name</div>
-                            </div>
-                            <div class="preview-back" id="previewBack">
-                                <span id="previewName">Card Name</span>
-                            </div>
+                    <section class="editor-section" id="logoSection">
+                        <div class="editor-heading-row">
+                            <span class="editor-heading">Logo</span>
+                            <input type="search" id="logoSearch" class="filter-input" placeholder="Search logos..."
+                                aria-label="Search logos" autocomplete="off" oninput="filterLogos()">
+                            <label class="btn btn-secondary btn-small upload-button">Upload image
+                                <input type="file" id="fileInput" accept="image/*"></label>
                         </div>
+                        <div class="logo-grid" id="logoGrid">
+                            <button type="button" class="logo-tile" data-image="generic.png" data-name="No logo"
+                                onclick="chooseLogo(this)"><img src="{{ url_for('static', filename='generic.png') }}"
+                                    alt=""><span>No logo</span></button>
+                            {% for preset in presets %}
+                            <button type="button" class="logo-tile" data-image="{{ preset.image }}"
+                                data-name="{{ preset.name }}" data-image-mode="{{ preset.image_mode }}"
+                                data-image-size="{{ preset.image_size }}" data-back-color="{{ preset.back_color }}"
+                                data-front-color="{{ preset.front_color }}" title="{{ preset.name }}"
+                                onclick="chooseLogo(this)"><img src="{{ url_for('static', filename=preset.image) }}"
+                                    alt="" loading="lazy"><span>{{ preset.name }}</span></button>
+                            {% endfor %}
+                        </div>
+                        <p class="settings-hint" id="logoHint"></p>
+                    </section>
+
+                    <section class="editor-section">
+                        <span class="editor-heading">Show on pages</span>
+                        <div class="page-choices" id="pagesCheckboxes">
+                            {% for page in pages %}
+                            <label><input type="checkbox" name="assigned_pages[]" value="{{ page.id }}"
+                                    {% if page.id=='default' %}checked{% endif %}><span dir="auto">{{ page.name }}</span></label>
+                            {% endfor %}
+                        </div>
+                    </section>
+
                     </div>
 
-                    <div style="margin-top: 24px; background: rgba(0,0,0,0.02); padding: 16px; border-radius: 8px; border: 1px solid var(--card-border);"
-                        class="dark-mode:bg-white/5">
-                        <h3 style="font-size: 14px; margin-bottom: 12px; margin-top: 0; color: var(--text-main);">Global
-                            Styles</h3>
-                        <p style="font-size: 12px; color: #a1a1aa; margin-bottom: 16px; line-height: 1.4;">Use the
-                            current
-                            Appearance & Image settings as the default for new cards, or apply them to all existing
-                            cards at
-                            once.</p>
-                        <div style="display: flex; gap: 8px; flex-direction: column;">
-                            <button type="button" class="btn btn-secondary btn-small"
-                                onclick="submitBulkStyle('defaults')" style="width: 100%;">Set as Default Style</button>
-                            <button type="button" class="btn btn-secondary btn-small"
-                                style="background: rgba(220, 38, 38, 0.1); color: #ef4444; border-color: rgba(220, 38, 38, 0.2); width: 100%;"
-                                onclick="submitBulkStyle('all')">Apply to All Existing Cards</button>
+                    <div id="panelLook" role="tabpanel" hidden>
+                    <section class="editor-section">
+                        <span class="editor-heading">Show on the card</span>
+                        <div class="page-choices">
+                            <label><input type="hidden" name="show_name" value="off"><input type="checkbox" name="show_name" id="showNameInput"
+                                    checked onchange="updatePreview()">Name</label>
+                            <label><input type="hidden" name="show_logo" value="off"><input type="checkbox" name="show_logo" id="showLogoInput"
+                                    checked onchange="updatePreview()">Logo</label>
+                            <label><input type="hidden" name="show_tags" value="off"><input type="checkbox" name="show_tags" id="showTagsInput"
+                                    checked onchange="updatePreview()">Tags</label>
+                            <label><input type="hidden" name="flip_enabled" value="off"><input type="checkbox" name="flip_enabled" id="flipInput"
+                                    checked onchange="updatePreview()">Turn over on hover</label>
+                            <label><input type="hidden" name="show_status" value="off"><input type="checkbox" name="show_status" id="showStatusInput"
+                                    checked onchange="updatePreview()">Status dot</label>
                         </div>
-                    </div>
+                        <p class="settings-hint" id="flipHint">A card with more than one link always turns over, because the
+                            links are on the back.</p>
+                    </section>
 
+                    <section class="editor-section">
+                        <span class="editor-heading">Ready-made looks</span>
+                        <div class="look-choices" id="lookChoices"></div>
+                        <div class="look-grid">
+                            <fieldset>
+                                <legend>Card</legend>
+                                {{ color_field('Front color', 'front_color', 'frontColorInput', '#11161F') }}
+                                {{ color_field('Back color', 'back_color', 'colorInput', '#000000') }}
+                                <label class="field-inline">Logo size
+                                    <select name="image_mode" id="imageModeInput" class="admin-select"
+                                        onchange="imageModeChanged()">
+                                        <option value="fill">Standard</option>
+                                        <option value="custom">Custom</option>
+                                        <option value="cover">Fill the card</option>
+                                    </select></label>
+                                <label class="field-inline">Custom size
+                                    <span class="range-field"><input type="range" name="image_size" id="imageSizeInput" value="80"
+                                            min="20" max="100" oninput="imageSizeChanged()"><span id="imageSizeValue">80</span>%</span></label>
+                            </fieldset>
+                            <fieldset id="nameFieldset">
+                                <legend>Name label</legend>
+                                {{ color_field('Text, light mode', 'title_text_light', 'titleTextLightInput', '#1e293b') }}
+                                {{ color_field('Text, dark mode', 'title_text_dark', 'titleTextDarkInput', '#e2e8f0') }}
+                                <label class="field-inline">Background
+                                    <input type="checkbox" name="title_bg_enabled" id="titleBgEnabledInput" checked
+                                        class="checkbox-input-large" onchange="updatePreview()"></label>
+                                <div id="titleBgOptions" class="settings-fields">
+                                {{ color_field('Background color', 'title_bg_color', 'titleBgColorInput', '#ffffff') }}
+                                <label class="field-inline">Opacity
+                                    <span class="range-field"><input type="range" name="title_bg_opacity" id="titleBgOpacityInput" value="80"
+                                            min="0" max="100" oninput="updatePreview()"><span id="titleBgOpacityVal">80</span>%</span></label>
+                                </div>
+                            </fieldset>
+                            <fieldset id="tagsFieldset">
+                                <legend>Tags</legend>
+                                {{ color_field('Color', 'tag_bg_color', 'tagBgColorInput', '#0f172a') }}
+                                <label class="field-inline">Opacity
+                                    <span class="range-field"><input type="range" name="tag_opacity" id="tagOpacityInput" value="80"
+                                            min="0" max="100" oninput="updatePreview()"><span id="tagOpacityVal">80</span>%</span></label>
+                                <label class="field-inline">Position
+                                    <select name="tag_position" id="tagPositionInput" class="admin-select"
+                                        onchange="updatePreview()">
+                                        <option value="top-right">Top right</option>
+                                        <option value="top-left">Top left</option>
+                                        <option value="bottom-right">Bottom right</option>
+                                        <option value="bottom-left">Bottom left</option>
+                                    </select></label>
+                            </fieldset>
+                        </div>
+                        <div class="look-actions">
+                            <button type="button" class="btn btn-secondary btn-small"
+                                onclick="askBulkStyle()">Apply changes to all cards...</button>
+                            <button type="button" class="btn btn-secondary btn-small"
+                                onclick="submitBulkStyle('defaults')">Use this look for new cards</button>
+                        </div>
+                    </section>
+                    </div>
+                </form>
+
+                <div class="card-editor-side">
+                    <div class="card-editor-preview">
+                        <div class="preview-label">Front</div>
+                        <div class="preview-front">
+                            <img id="previewImage" src="{{ url_for('static', filename='generic.png') }}" alt="">
+                            <div class="card-title" id="previewTitle">Card name</div>
+                            <span class="status-dot is-up" id="previewStatus"></span>
+                        </div>
+                        <div class="preview-label" id="previewBackLabel">Back</div>
+                        <div class="preview-back" id="previewBack"></div>
+                    </div>
+                    <div class="editor-actions">
+                        <button type="submit" form="systemForm" class="btn" id="submitBtn">Add card</button>
+                        <button type="submit" form="systemForm" class="btn btn-secondary" id="addAnotherBtn"
+                            name="add_another" value="1">Add and start another</button>
+                        <button type="button" class="btn btn-secondary" onclick="closeEditor()">Cancel</button>
+                    </div>
                 </div>
             </div>
 
-            <hr class="admin-hr" style="margin: 40px 0;">
+            </div> <!-- End Card Editor -->
 
-            <!-- ========== CARDS LIST ========== -->
-            <h2 class="admin-h2 admin-header-flex">
-                Existing Cards
-                <div style="display: flex; gap: 10px; align-items: center;">
-                    <select id="itemsPerPageSelect" class="admin-select"
-                        style="width: auto; margin: 0; padding: 6px 10px;" onchange="changeItemsPerPage(this.value)">
-                        <option value="5">5 per page</option>
-                        <option value="10">10 per page</option>
-                        <option value="20">20 per page</option>
-                        <option value="50">50 per page</option>
-                        <option value="100">100 per page</option>
-                    </select>
-                    <input type="text" id="cardFilter" placeholder="Filter cards..." class="filter-input"
-                        style="margin: 0;">
+            <dialog id="bulkDialog" class="bulk-dialog" aria-labelledby="bulkTitle">
+                <h3 id="bulkTitle"></h3>
+                <p id="bulkIntro"></p>
+                <ul id="bulkList"></ul>
+                <p id="bulkNote" class="settings-hint"></p>
+                <div class="bulk-buttons">
+                    <button type="button" class="btn btn-secondary btn-small"
+                        onclick="document.getElementById('bulkDialog').close()">Cancel</button>
+                    <button type="button" class="btn btn-secondary btn-small" id="bulkWhole"
+                        onclick="askBulkStyle(true)">Copy the whole look</button>
+                    <button type="button" class="btn btn-small" id="bulkConfirm">Yes, change all cards</button>
                 </div>
-            </h2>
-            <table class="system-list" id="cardsTable">
-                <thead>
-                    <tr>
-                        <th>Image</th>
-                        <th>Name</th>
-                        <th>Tags</th>
-                        <th>Pages</th>
-                        <th>Links</th>
-                        <th>Action</th>
-                    </tr>
-                </thead>
-                <tbody id="cardsBody">
-                    {% for system in systems %}
-                    <tr class="card-row" data-index="{{ loop.index0 }}"
-                        data-search="{{ system.name|lower }} {{ system.pages|join(' ')|lower }} {% for l in system.links %}{{ l.text|lower }} {{ l.url|lower }} {% endfor %}">
-                        <td>
-                            {% if system.image.startswith('presets/') or system.image == 'generic.png' %}
-                            <img src="{{ url_for('static', filename=system.image if system.image.startswith('presets/') else 'generic.png') }}"
-                                alt="{{ system.name }}" class="table-icon">
-                            {% else %}
-                            <img src="{{ url_for('uploaded_file', filename=system.image) }}" alt="{{ system.name }}"
-                                class="table-icon">
-                            {% endif %}
-                        </td>
-                        <td>{{ system.name }}</td>
-                        <td>
-                            {% if system.tags %}
-                            {% for tag in system.tags %}
-                            <span class="tag-badge" style="background-color: #555;">{{ tag }}</span>
-                            {% endfor %}
-                            {% elif system.tag %}
-                            <span class="tag-badge" style="background-color: #555;">{{ system.tag }}</span>
-                            {% endif %}
-                        </td>
-                        <td>
-                            {% for pid in system.pages %}
-                            <span class="tag-badge">{{
-                                pid }}</span>
-                            {% endfor %}
-                        </td>
-                        <td>
-                            {% for link in system.links %}
-                            <div><a href="{{ link.url }}" target="_blank">{{ link.text }}</a></div>
-                            {% endfor %}
-                        </td>
-                        <td>
-                            <div style="display: flex; gap: 5px;">
-                                <button class="btn btn-secondary edit-btn btn-small" data-id="{{ loop.index0 }}"
-                                    data-name="{{ system.name }}"
-                                    data-tags='{{ (system.tags if system.tags else [system.tag] if system.tag else [])|tojson|e }}'
-                                    data-tag-bg-color="{{ system.tag_bg_color|default('#0f172a') }}"
-                                    data-tag-opacity="{{ system.tag_opacity|default(80) }}"
-                                    data-tag-position="{{ system.tag_position|default('top-right') }}"
-                                    data-title-bg-enabled="{{ 'true' if system.get('title_bg_enabled', True) else 'false' }}"
-                                    data-title-bg-color="{{ system.get('title_bg_color', '#ffffff') }}"
-                                    data-title-bg-opacity="{{ system.get('title_bg_opacity', 80) }}"
-                                    data-title-text-light="{{ system.get('title_text_light', '#1e293b') }}"
-                                    data-title-text-dark="{{ system.get('title_text_dark', '#e2e8f0') }}"
-                                    data-color="{{ system.back_color|default('#000000') }}"
-                                    data-image="{{ system.image }}"
-                                    data-image-mode="{{ system.image_mode|default('fill') }}"
-                                    data-front-color="{{ system.front_color|default('#11161F') }}"
-                                    data-image-size="{{ system.image_size|default('80') }}"
-                                    data-links='{{ system.links|tojson|e }}'
-                                    data-pages='{{ system.pages|tojson|e }}'>Edit</button>
-                                <form action="{{ url_for('delete_system', id=loop.index0) }}" method="POST"
-                                    class="inline-form" onsubmit="return confirm('Delete this card?');">
-                                    <button type="submit" class="btn btn-danger btn-small">Delete</button>
-                                </form>
-                                <form action="{{ url_for('duplicate_system', id=loop.index0) }}" method="POST"
-                                    class="inline-form" onsubmit="return confirm('Duplicate this card?');">
-                                    <button type="submit" class="btn btn-secondary btn-small"
-                                        title="Duplicate">Copy</button>
-                                </form>
-                            </div>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-
-            <!-- Pagination -->
-            <div id="pagination" style="display: flex; justify-content: center; gap: 10px; margin-top: 20px;"></div>
+            </dialog>
         </div> <!-- End Tab Cards -->
 
         <!-- ========== TAB: PAGES ========== -->
         <div id="tab-pages" class="admin-tab-content" style="display: none;">
             <!-- ========== PAGE MANAGEMENT ========== -->
-            <h2 class="admin-h2">Manage Pages</h2>
+            <h2 class="admin-h2">Pages</h2>
             <form action="{{ url_for('add_page') }}" method="POST" class="page-form">
-                <input type="text" name="page_name" placeholder="New page name (e.g. DevOps)" required
-                    class="page-input">
-                <button type="submit" class="btn btn-small">Add Page</button>
+                <input type="text" name="page_name" placeholder="New page name (e.g. DevOps)" required dir="auto"
+                    aria-label="New page name" class="page-input">
+                <button type="submit" class="btn">+ Add page</button>
             </form>
-            <div class="page-list">
+            <p class="settings-hint">Drag a page by its handle to change the order of the menu. To rename a page, edit its
+                name.</p>
+            <div id="pagesBody" class="sort-list">
                 {% for page in pages %}
-                <div class="page-item {% if page.id == 'default' %}default{% endif %}">
-                    <span>{{ page.name }}</span>
-                    <div style="display: flex; gap: 2px; margin-left: 5px;">
-                        <button type="button" class="btn btn-secondary btn-xs" onclick="movePage('up', '{{ page.id }}')"
-                            {% if loop.first %}disabled style="opacity:0.3" {% endif %}>←</button>
-                        <button type="button" class="btn btn-secondary btn-xs"
-                            onclick="movePage('down', '{{ page.id }}')" {% if loop.last %}disabled style="opacity:0.3"
-                            {% endif %}>→</button>
-                    </div>
-
-                    {% if page.id != 'default' %}
-                    <form action="{{ url_for('delete_page', page_id=page.id) }}" method="POST" class="inline-form"
-                        onsubmit="return confirm('Delete page {{ page.name }}?');">
-                        <button type="submit" class="btn btn-danger btn-small btn-xs">×</button>
+                <div class="page-row list-row" data-page="{{ page.id }}">
+                    <button type="button" class="drag-handle" title="Drag to move, or use the up and down arrow keys"
+                        aria-label="Move {{ page.name }}">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                            <circle cx="5" cy="3" r="1.5" /><circle cx="11" cy="3" r="1.5" />
+                            <circle cx="5" cy="8" r="1.5" /><circle cx="11" cy="8" r="1.5" />
+                            <circle cx="5" cy="13" r="1.5" /><circle cx="11" cy="13" r="1.5" />
+                        </svg>
+                    </button>
+                    <form action="{{ url_for('rename_page', page_id=page.id) }}" method="POST" class="rename-form">
+                        <input type="text" name="page_name" value="{{ page.name }}" required dir="auto"
+                            aria-label="Page name" autocomplete="off">
+                        <button type="submit" class="btn btn-small" hidden>Save name</button>
                     </form>
-                    {% endif %}
+                    <button type="button" class="row-links link-button" onclick="showPageCards(this.closest('.page-row').dataset.page)">{{ card_counts[page.id] }} card{{ '' if card_counts[page.id] == 1 else 's' }}</button>
+                    <div class="row-actions">
+                        <a href="/?page={{ page.id|urlencode }}" class="btn btn-secondary btn-small btn-link">Open</a>
+                        {% if page.id != 'default' %}
+                        <form action="{{ url_for('delete_page', page_id=page.id) }}" method="POST" class="inline-form"
+                            data-name="{{ page.name }}"
+                            onsubmit="return confirm('Delete page ' + this.dataset.name + '? Cards that are only on this page will move to the main page.');">
+                            <button type="submit" class="btn btn-danger btn-small">Delete</button>
+                        </form>
+                        {% else %}
+                        <span class="page-chip" title="The main page cannot be deleted">Main page</span>
+                        {% endif %}
+                    </div>
                 </div>
                 {% endfor %}
             </div>
@@ -474,261 +427,385 @@
 
         <!-- ========== TAB: SETTINGS ========== -->
         <div id="tab-settings" class="admin-tab-content" style="display: none;">
-            <!-- ========== SEARCH SETTINGS ========== -->
-            <h2 class="admin-h2">Search Bar Settings</h2>
-            <form action="{{ url_for('update_settings') }}" method="POST" class="settings-form">
-                <label class="checkbox-label">
-                    <input type="checkbox" name="search_enabled" {% if settings.search_enabled %}checked{% endif %}
-                        class="checkbox-input-large">
-                    Enable Search Bar
-                </label>
-                <input type="text" name="search_placeholder" value="{{ settings.search_placeholder }}"
-                    placeholder="Placeholder (e.g. Google Search)" class="settings-input-flex">
-                <div class="input-group-row">
-                    <input type="number" name="search_width" value="{{ settings.search_width }}" placeholder="Width"
-                        class="input-width">
-                    <span class="text-muted">px</span>
+            <h2 class="admin-h2">Settings</h2>
+            <form id="settingsForm" action="{{ url_for('update_settings') }}" method="POST" autocomplete="off">
+
+                <section class="settings-section">
+                    <div class="settings-section-head">
+                        <h3>Search bar</h3>
+                        <p>The search box at the top of every page.</p>
+                    </div>
+                    <div class="settings-section-body">
+                        <label class="checkbox-label">
+                            <input type="checkbox" name="search_enabled" class="checkbox-input-large"
+                                data-controls="searchFields" {% if settings.search_enabled %}checked{% endif %}>
+                            Show search bar
+                        </label>
+                        <div id="searchFields" class="settings-fields">
+                            <div class="settings-field-wide">
+                                <label class="admin-label" for="searchBaseUrl">Search URL</label>
+                                <input type="text" id="searchBaseUrl" name="search_base_url" required
+                                    pattern="[Hh][Tt][Tt][Pp][Ss]?://.+" title="Must start with http:// or https://"
+                                    value="{{ settings.search_base_url }}"
+                                    placeholder="https://www.google.com/search?q=">
+                                <small class="settings-hint">The search text is added to the end of this
+                                    address.</small>
+                            </div>
+                            <div>
+                                <label class="admin-label" for="searchPlaceholder">Placeholder text</label>
+                                <input type="text" id="searchPlaceholder" name="search_placeholder"
+                                    value="{{ settings.search_placeholder }}" placeholder="Google Search">
+                            </div>
+                            <div>
+                                <label class="admin-label" for="searchWidth">Width (px)</label>
+                                <input type="number" id="searchWidth" name="search_width" min="300" max="1200" required
+                                    value="{{ settings.search_width }}">
+                                <small class="settings-hint">Between 300 and 1200.</small>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="settings-section">
+                    <div class="settings-section-head">
+                        <h3>Layout</h3>
+                        <p>How cards are arranged on the page.</p>
+                    </div>
+                    <div class="settings-section-body">
+                        <div class="settings-fields">
+                            <div>
+                                <label class="admin-label" for="cardsPerRow">Maximum cards per row</label>
+                                <select id="cardsPerRow" name="cards_per_row" class="admin-select">
+                                    <option value="0" {% if settings.cards_per_row|int==0 %}selected{% endif %}>Auto</option>
+                                    {% for n in range(1, 11) %}
+                                    <option value="{{ n }}" {% if settings.cards_per_row|int==n %}selected{% endif %}>{{ n }}</option>
+                                    {% endfor %}
+                                </select>
+                                <small class="settings-hint">Narrow screens may show fewer.</small>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="settings-section">
+                    <div class="settings-section-head">
+                        <h3>Footer</h3>
+                        <p>A line of text at the bottom of every page.</p>
+                    </div>
+                    <div class="settings-section-body">
+                        <label class="checkbox-label">
+                            <input type="checkbox" name="footer_enabled" class="checkbox-input-large"
+                                data-controls="footerFields" {% if settings.footer_enabled %}checked{% endif %}>
+                            Show footer
+                        </label>
+                        <div id="footerFields" class="settings-fields">
+                            <div class="settings-field-wide">
+                                <label class="admin-label" for="footerText">Footer text</label>
+                                <input type="text" id="footerText" name="footer_text"
+                                    value="{{ settings.footer_text }}">
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="settings-section">
+                    <div class="settings-section-head">
+                        <h3>Service status</h3>
+                        <p>A green dot on a card means the service works. A red dot means it does not answer.</p>
+                    </div>
+                    <div class="settings-section-body">
+                        <label class="checkbox-label">
+                            <input type="checkbox" name="status_enabled" class="checkbox-input-large"
+                                {% if settings.status_enabled %}checked{% endif %}>
+                            Show status dots
+                        </label>
+                        <small class="settings-hint">The first link of each card is checked about once a minute, by the
+                            computer that runs NewTab. In Docker, "localhost" is the container itself, so use the real
+                            address of the service. To hide the dot on one card, edit that card.</small>
+                    </div>
+                </section>
+
+                <div class="settings-save-bar">
+                    <span id="settingsStatus" class="settings-status" role="status"></span>
+                    <button type="submit" class="btn">Save settings</button>
                 </div>
-                <input type="text" name="search_base_url" value="{{ settings.search_base_url }}"
-                    placeholder="Search Base URL (e.g. https://www.google.com/search?q=)" class="settings-input-large">
-                <input type="hidden" name="cards_per_row" value="{{ settings.cards_per_row|default(0) }}">
-                <input type="hidden" name="footer_enabled" value="{{ 'on' if settings.footer_enabled else '' }}">
-                <input type="hidden" name="footer_text"
-                    value="{{ settings.footer_text|default('Made with Love by DevOps Team') }}">
-                <input type="hidden" name="ticker_enabled" value="{{ 'on' if settings.ticker_enabled else '' }}">
-                <input type="hidden" name="ticker_symbols"
-                    value="{{ settings.ticker_symbols|default('AAPL, MSFT, TSLA, SPY, QQQ') }}">
-                <button type="submit" class="btn btn-small">Save Settings</button>
             </form>
 
-            <hr class="admin-hr">
-
-            <!-- ========== LAYOUT SETTINGS ========== -->
-            <h2 class="admin-h2">Layout Settings</h2>
-            <form action="{{ url_for('update_settings') }}" method="POST" class="settings-form">
-                <input type="hidden" name="search_enabled" value="{{ 'on' if settings.search_enabled else '' }}">
-                <input type="hidden" name="search_base_url" value="{{ settings.search_base_url }}">
-                <input type="hidden" name="search_placeholder" value="{{ settings.search_placeholder }}">
-                <input type="hidden" name="search_width" value="{{ settings.search_width }}">
-                <input type="hidden" name="footer_enabled" value="{{ 'on' if settings.footer_enabled else '' }}">
-                <input type="hidden" name="footer_text"
-                    value="{{ settings.footer_text|default('Made with Love by DevOps Team') }}">
-                <input type="hidden" name="ticker_enabled" value="{{ 'on' if settings.ticker_enabled else '' }}">
-                <input type="hidden" name="ticker_symbols"
-                    value="{{ settings.ticker_symbols|default('AAPL, MSFT, TSLA, SPY, QQQ') }}">
-                <label class="admin-label" style="margin-bottom:0; margin-right: 10px;">Cards per Row</label>
-                <select name="cards_per_row" class="admin-select" style="width: 150px; margin: 0;">
-                    <option value="0" {% if settings.cards_per_row|default(0)|int==0 %}selected{% endif %}>Auto</option>
-                    {% for n in range(5, 11) %}
-                    <option value="{{ n }}" {% if settings.cards_per_row|default(0)|int==n %}selected{% endif %}>{{ n }}
-                    </option>
-                    {% endfor %}
-                </select>
-                <button type="submit" class="btn btn-small">Save Layout</button>
-            </form>
-
-            <hr class="admin-hr">
-
-            <!-- ========== FOOTER SETTINGS ========== -->
-            <h2 class="admin-h2">Footer Settings</h2>
-            <form action="{{ url_for('update_settings') }}" method="POST" class="settings-form">
-                <input type="hidden" name="search_enabled" value="{{ 'on' if settings.search_enabled else '' }}">
-                <input type="hidden" name="search_base_url" value="{{ settings.search_base_url }}">
-                <input type="hidden" name="search_placeholder" value="{{ settings.search_placeholder }}">
-                <input type="hidden" name="search_width" value="{{ settings.search_width }}">
-                <input type="hidden" name="cards_per_row" value="{{ settings.cards_per_row|default(0) }}">
-                <input type="hidden" name="ticker_enabled" value="{{ 'on' if settings.ticker_enabled else '' }}">
-                <input type="hidden" name="ticker_symbols"
-                    value="{{ settings.ticker_symbols|default('AAPL, MSFT, TSLA, SPY, QQQ') }}">
-                <label class="checkbox-label" style="width: 100%;">
-                    <input type="checkbox" name="footer_enabled" {% if settings.footer_enabled %}checked{% endif %}
-                        class="checkbox-input-large">
-                    Enable Footer
-                </label>
-                <div style="width: 100%; margin-top: 10px;">
-                    <input type="text" name="footer_text"
-                        value="{{ settings.footer_text|default('Made with Love by DevOps Team') }}"
-                        placeholder="Footer text" class="settings-input-large-text">
+            <section class="settings-section settings-backup">
+                <div class="settings-section-head">
+                    <h3>Backup</h3>
+                    <p>Pages, cards and settings in one file. Uploaded images are not included.</p>
                 </div>
-                <button type="submit" class="btn btn-small" style="margin-top: 10px;">Save Footer</button>
-            </form>
-
-            <hr class="admin-hr">
-
-            <!-- ========== TICKER SETTINGS ========== -->
-            <h2 class="admin-h2">Ticker Settings</h2>
-            <form action="{{ url_for('update_settings') }}" method="POST" class="settings-form">
-                <input type="hidden" name="search_enabled" value="{{ 'on' if settings.search_enabled else '' }}">
-                <input type="hidden" name="search_base_url" value="{{ settings.search_base_url }}">
-                <input type="hidden" name="search_placeholder" value="{{ settings.search_placeholder }}">
-                <input type="hidden" name="search_width" value="{{ settings.search_width }}">
-                <input type="hidden" name="cards_per_row" value="{{ settings.cards_per_row|default(0) }}">
-                <input type="hidden" name="footer_enabled" value="{{ 'on' if settings.footer_enabled else '' }}">
-                <input type="hidden" name="footer_text"
-                    value="{{ settings.footer_text|default('Made with Love by DevOps Team') }}">
-
-                <label class="checkbox-label" style="width: 100%;">
-                    <input type="checkbox" name="ticker_enabled" {% if settings.ticker_enabled %}checked{% endif %}
-                        class="checkbox-input-large">
-                    Enable Live Stock/Index Ticker
-                </label>
-
-                <div style="width: 100%; margin-top: 10px;">
-                    <label class="admin-label">Ticker Symbols (Comma separated)</label>
-                    <input type="text" name="ticker_symbols"
-                        value="{{ settings.ticker_symbols|default('AAPL, MSFT, TSLA, SPY, QQQ') }}"
-                        placeholder="e.g. AAPL, MSFT, SPY" class="settings-input-large-text" style="width: 100%;">
+                <div class="settings-section-body">
+                    <div>
+                        <a class="btn btn-secondary btn-small btn-link" href="{{ url_for('export_data') }}">Download
+                            backup</a>
+                    </div>
+                    <form action="{{ url_for('import_data') }}" method="POST" enctype="multipart/form-data"
+                        onsubmit="return confirm('Replace all current pages, cards and settings with this file?');">
+                        <label class="admin-label" for="dataFile">Restore from file</label>
+                        <input type="file" id="dataFile" name="data_file" accept=".json,application/json" required>
+                        <button type="submit" class="btn btn-secondary btn-small">Restore</button>
+                        <span id="importStatus" class="settings-status" role="status"></span>
+                    </form>
                 </div>
-                <button type="submit" class="btn btn-small" style="margin-top: 10px;">Save Ticker</button>
-            </form>
+            </section>
         </div> <!-- End Tab Settings -->
     </div>
 
     <script>
         // ========== TABS FUNCTIONALITY ==========
-        function switchTab(tabId) {
-            document.querySelectorAll('.admin-tab-content').forEach(el => el.style.display = 'none');
-            document.querySelectorAll('.admin-tab-btn').forEach(btn => btn.classList.remove('active'));
-
-            document.getElementById('tab-' + tabId).style.display = 'block';
-            event.currentTarget.classList.add('active');
+        function switchTab(tabId, remember = true) {
+            document.querySelectorAll('.admin-tab-content').forEach(el => {
+                el.style.display = el.id === 'tab-' + tabId ? 'block' : 'none';
+            });
+            document.querySelectorAll('.admin-tab-btn').forEach(btn => {
+                const active = btn.dataset.tab === tabId;
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-selected', active);
+            });
 
             // Save tab state to localStorage so it stays active across reloads
-            localStorage.setItem('activeAdminTab', tabId);
+            if (remember) localStorage.setItem('activeAdminTab', tabId);
         }
 
         document.addEventListener('DOMContentLoaded', () => {
+            // An edit link from the dashboard must open the card form, whatever tab was used last
+            if (window.location.hash.startsWith('#edit-')) {
+                switchTab('cards', false);
+                return;
+            }
             const savedTab = localStorage.getItem('activeAdminTab');
-            if (savedTab) {
-                const map = { 'cards': 0, 'pages': 1, 'settings': 2 };
-                if (map[savedTab] !== undefined) {
-                    const btn = document.querySelectorAll('.admin-tab-btn')[map[savedTab]];
-                    if (btn) btn.click();
+            switchTab(document.getElementById('tab-' + savedTab) ? savedTab : 'cards', false);
+        });
+
+        // ========== SETTINGS FORM ==========
+        document.addEventListener('DOMContentLoaded', () => {
+            const form = document.getElementById('settingsForm');
+            const status = document.getElementById('settingsStatus');
+            const snapshot = () => new URLSearchParams(new FormData(form)).toString();
+            const saved = snapshot();
+            let submitting = false;
+
+            function showStatus(text, kind) {
+                status.textContent = text;
+                status.className = 'settings-status ' + kind;
+            }
+
+            function refresh() {
+                // Dim fields that have no effect while their feature is off
+                form.querySelectorAll('[data-controls]').forEach(cb => {
+                    document.getElementById(cb.dataset.controls).classList.toggle('is-off', !cb.checked);
+                });
+                if (snapshot() !== saved) showStatus('You have unsaved changes', 'is-dirty');
+                else showStatus('', '');
+            }
+
+            form.addEventListener('input', refresh);
+            form.addEventListener('submit', () => { submitting = true; });
+            window.addEventListener('beforeunload', e => {
+                if (!submitting && snapshot() !== saved) e.preventDefault();
+            });
+            refresh();
+
+            const params = new URLSearchParams(window.location.search);
+            const importResult = params.get('import_result');
+            if (params.has('saved') || importResult) {
+                switchTab('settings');
+                if (importResult) {
+                    const importStatus = document.getElementById('importStatus');
+                    const ok = importResult === 'ok';
+                    importStatus.textContent = ok ? 'Backup restored' : 'This is not a valid NewTab backup file. Nothing was changed.';
+                    importStatus.classList.add(ok ? 'is-saved' : 'is-dirty');
+                    importStatus.scrollIntoView({ block: 'center' });
+                } else {
+                    showStatus('Settings saved', 'is-saved');
                 }
+                params.delete('saved');
+                params.delete('import_result');
+                const query = params.toString();
+                history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
             }
         });
 
         // ========== LIVE PREVIEW ==========
         let previewPage = 0;
 
-        function filterPresets(query) {
-            const select = document.getElementById('presetSelect');
-            const options = select.options;
-            const q = query.toLowerCase();
-            let firstMatchIndex = -1;
+        const defaultStyle = {{ settings.default_card_style | tojson }};
+        let logoName = ''; // the name that came from the last chosen logo
 
-            for (let i = 0; i < options.length; i++) {
-                const option = options[i];
-                const text = option.text.toLowerCase();
+        // Ready-made looks: front, back, label background, label text
+        const LOOKS = {
+            Light: ['#ffffff', '#000000', '#ffffff', '#1e293b'],
+            Dark: ['#1e293b', '#0f172a', '#0f172a', '#f1f5f9'],
+            Blue: ['#eff6ff', '#1d4ed8', '#1d4ed8', '#ffffff'],
+            Green: ['#f0fdf4', '#15803d', '#15803d', '#ffffff'],
+            Purple: ['#faf5ff', '#7e22ce', '#7e22ce', '#ffffff'],
+            Orange: ['#fff7ed', '#c2410c', '#c2410c', '#ffffff'],
+        };
 
-                // Always keep "Custom Card" visible
-                if (option.value === "") {
-                    option.style.display = "";
-                    if (q === "") firstMatchIndex = i;
-                } else {
-                    if (text.includes(q)) {
-                        option.style.display = "";
-                        if (firstMatchIndex === -1) firstMatchIndex = i;
-                    } else {
-                        option.style.display = "none";
-                    }
-                }
+        const LOOK_FIELDS = ['front_color', 'back_color', 'title_bg_color', 'title_text_light', 'title_text_dark',
+            'title_bg_opacity', 'title_bg_enabled'];
+
+        function getLooks() {
+            const logo = document.querySelector('.logo-tile.selected');
+            const looks = { ...LOOKS };
+            if (logo && logo.dataset.backColor) {
+                looks['Logo colors'] = [logo.dataset.frontColor, logo.dataset.backColor, '#ffffff', '#1e293b'];
             }
-
-            // Auto-select the first visible match
-            if (firstMatchIndex !== -1) {
-                select.selectedIndex = firstMatchIndex;
-                applyPreset(select.options[firstMatchIndex].value);
-            } else {
-                // No match, maybe reset to custom? or keep previous?
-                // Letting it stay on previous or custom is safer.
-                // But usually if no match, we might want to reset.
-                // For now, let's reset to custom if search has no results
-                if (select.value !== "") {
-                    select.value = "";
-                    applyPreset("");
-                }
-            }
+            return looks;
         }
 
-        function toggleFrontColor() {
-            // Keep front color and image size fully enabled always, so they can be set correctly
-            // as global defaults even when the preview card is in 'fill' mode.
-            const mode = document.getElementById('imageModeInput').value;
-            const isFit = mode === 'fit';
-            document.getElementById('frontColorGroup').style.opacity = '1';
-            document.getElementById('frontColorGroup').style.pointerEvents = 'auto';
-            document.getElementById('imageSizeGroup').style.opacity = '1';
-            document.getElementById('imageSizeGroup').style.pointerEvents = 'auto';
+        function applyLook(name) {
+            const [front, back, labelBackground, labelText] = getLooks()[name];
+            const set = (id, value) => { document.getElementById(id).value = value; };
+            set('frontColorInput', front);
+            set('colorInput', back);
+            set('titleBgColorInput', labelBackground);
+            set('titleTextLightInput', labelText);
+            set('titleTextDarkInput', labelText);
+            set('titleBgOpacityInput', 90);
+            document.getElementById('titleBgEnabledInput').checked = true;
+            // A ready-made look belongs together, so "Apply to all" copies all of it
+            LOOK_FIELDS.forEach(name => chosenFields.add(name));
+            updatePreview();
         }
 
-        function toggleTitleBgInputs() {
-            const isEnabled = document.getElementById('titleBgEnabledInput').checked;
-            document.getElementById('titleBgOptions').style.opacity = isEnabled ? '1' : '0.4';
-            document.getElementById('titleBgOptions').style.pointerEvents = isEnabled ? 'auto' : 'none';
+        function pickColor(swatch) {
+            swatch.parentElement.querySelector('.color-input').value = swatch.dataset.color;
+            updatePreview();
         }
 
-        function applyPreset(presetId) {
-            if (!presetId) {
-                // Custom card selected - reset form
-                document.getElementById('nameInput').value = '';
-                document.getElementById('colorInput').value = '#000000';
-                document.getElementById('imageModeInput').value = 'fill';
-                document.getElementById('frontColorInput').value = '#11161F';
-                document.getElementById('imageSizeInput').value = '80';
-                document.getElementById('imageSizeValue').textContent = '80';
-                document.getElementById('previewImage').src = '/static/generic.png';
-                document.getElementById('presetImageInput').value = '';
-                document.getElementById('pastedImage').value = '';
-                document.getElementById('fileInput').value = '';
-                document.getElementById('preview').innerHTML = '';
-                document.getElementById('presetImageInput').value = '';
-                document.getElementById('pastedImage').value = '';
-                document.getElementById('fileInput').value = '';
-                document.getElementById('preview').innerHTML = '';
-                document.getElementById('linksContainer').innerHTML = '';
-                document.getElementById('tagInput').value = '';
-                addLinkRow();
-                toggleFrontColor();
-                updatePreview();
-                return;
+        // Mark the chosen colors, and the ready-made look if all its colors are in use
+        function showChosenColors() {
+            document.querySelectorAll('.swatches').forEach(group => {
+                const input = group.querySelector('.color-input');
+                let known = false;
+                group.querySelectorAll('[data-color]').forEach(swatch => {
+                    const chosen = swatch.dataset.color === input.value;
+                    if (chosen) known = true;
+                    swatch.setAttribute('aria-pressed', chosen);
+                });
+                const custom = group.querySelector('.custom-swatch');
+                custom.classList.toggle('chosen', !known);
+                custom.style.background = known ? '' : input.value;
+            });
+
+            const current = ['frontColorInput', 'colorInput', 'titleBgColorInput', 'titleTextLightInput', 'titleTextDarkInput']
+                .map(id => document.getElementById(id).value).join();
+            const box = document.getElementById('lookChoices');
+            const focusedLook = box.contains(document.activeElement) ? document.activeElement.dataset.look : null;
+            box.replaceChildren(...Object.entries(getLooks()).map(([name, [front, back, labelBackground, labelText]]) => {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.dataset.look = name;
+                button.setAttribute('aria-pressed', current === [front, back, labelBackground, labelText, labelText].join().toLowerCase());
+                button.innerHTML = '<span class="look-sample"><span></span><b>Aa</b></span>';
+                const [backHalf, label] = button.firstChild.children;
+                button.firstChild.style.background = front;
+                backHalf.style.background = back;
+                label.style.background = labelBackground;
+                label.style.color = labelText;
+                button.append(name);
+                button.onclick = () => applyLook(name);
+                return button;
+            }));
+            if (focusedLook) box.querySelector(`[data-look="${focusedLook}"]`)?.focus();
+        }
+
+        function filterLogos() {
+            const tiles = Array.from(document.querySelectorAll('.logo-tile'));
+            const search = document.getElementById('logoSearch').value.trim().toLowerCase();
+            const name = document.getElementById('nameInput').value.trim().toLowerCase();
+            let found = 0;
+            tiles.forEach(tile => {
+                const logo = tile.dataset.name.toLowerCase();
+                const selected = tile.classList.contains('selected');
+                const match = logo.includes(search);
+                if (match) found++;
+                tile.hidden = !match;
+                // The chosen logo comes first, then logos that fit the card name, then all the others
+                tile.style.order = selected ? -2 : (name.length > 1 && logo.includes(name) ? -1 : 0);
+            });
+            document.getElementById('logoGrid').scrollTop = 0;
+            document.getElementById('logoHint').textContent = found
+                ? 'You can also paste an image (Ctrl+V) or drop it here.'
+                : 'No logo with this name. You can upload your own image.';
+        }
+
+        function markLogo(image) {
+            document.querySelectorAll('.logo-tile').forEach(t => {
+                const selected = t.dataset.image === image;
+                t.classList.toggle('selected', selected);
+                t.setAttribute('aria-pressed', selected);
+            });
+        }
+
+        function chooseLogo(tile) {
+            const { image, name, imageMode, imageSize, backColor, frontColor } = tile.dataset;
+            const isPreset = image !== 'generic.png';
+
+            // Complete a partly typed name ("graf"), but do not replace a different one
+            const nameInput = document.getElementById('nameInput');
+            const typed = nameInput.value.trim().toLowerCase();
+            if (isPreset && editorIsNew && (name.toLowerCase().includes(typed) || nameInput.value === logoName)) {
+                nameInput.value = name;
+                logoName = name;
+            }
+            // Suggest the colors of the logo only for a new card, and only if no default look was saved
+            if (isPreset && editorIsNew && !Object.keys(defaultStyle).length) {
+                document.getElementById('colorInput').value = backColor;
+                setLogoSize(imageMode, imageSize);
+                document.getElementById('frontColorInput').value = frontColor;
             }
 
-            const select = document.getElementById('presetSelect');
-            const option = select.options[select.selectedIndex];
-
-            // Get preset data from option attributes
-            const name = option.dataset.name;
-            const image = option.dataset.image;
-            const imageMode = option.dataset.imageMode;
-            const imageSize = option.dataset.imageSize;
-            const backColor = option.dataset.backColor;
-            const frontColor = option.dataset.frontColor;
-
-            // Apply to form fields
-            document.getElementById('nameInput').value = name;
-            document.getElementById('colorInput').value = backColor;
-            document.getElementById('imageModeInput').value = imageMode;
-            document.getElementById('frontColorInput').value = frontColor;
-            document.getElementById('imageSizeInput').value = imageSize;
-            document.getElementById('imageSizeValue').textContent = imageSize;
-
-            // Set preset image
-            const imgUrl = '/static/' + image;
-            document.getElementById('previewImage').src = imgUrl;
             document.getElementById('presetImageInput').value = image;
-
-            // Clear any uploaded image
             document.getElementById('pastedImage').value = '';
-            document.getElementById('fileInput').value = '';
-            document.getElementById('preview').innerHTML = '';
+            document.getElementById('previewImage').src = '/static/' + image;
+            markLogo(image);
+            updatePreview();
+        }
 
-            // Show/hide fit mode options
-            toggleFrontColor();
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function setLogoSize(mode, size) {
+            // "fit" is the old custom size. It was measured inside the card padding, so it looked smaller.
+            if (mode === 'fit') {
+                mode = 'custom';
+                size = Math.round(size * 0.6);
+            }
+            document.getElementById('imageModeInput').value = mode;
+            document.getElementById('imageSizeInput').value = size;
+        }
+
+        function imageSizeChanged() {
+            const size = document.getElementById('imageSizeInput').value;
+            setLogoSize(size === '100' ? 'cover' : 'custom', size);
+            updatePreview();
+        }
+
+        function imageModeChanged() {
+            const mode = document.getElementById('imageModeInput').value;
+            const size = document.getElementById('imageSizeInput').value;
+            if (mode === 'cover') setLogoSize(mode, 100);
+            if (mode === 'custom' && size === '100') setLogoSize(mode, 60);
             updatePreview();
         }
 
         function updatePreview() {
+            showChosenColors();
+
+            // Keep the numbers next to the sliders in step with the sliders
+            document.getElementById('imageSizeValue').textContent = document.getElementById('imageSizeInput').value;
+            document.getElementById('tagOpacityVal').textContent = document.getElementById('tagOpacityInput').value;
+            document.getElementById('titleBgOpacityVal').textContent = document.getElementById('titleBgOpacityInput').value;
+            document.getElementById('titleBgOptions').classList.toggle('is-off', !document.getElementById('titleBgEnabledInput').checked);
+
+
             const name = document.getElementById('nameInput').value || 'Card Name';
             const tagInput = document.getElementById('tagInput').value;
             const tags = tagInput.split(',').map(t => t.trim()).filter(t => t);
@@ -743,20 +820,22 @@
             const previewTitle = document.getElementById('previewTitle');
 
             // Update front color and image mode
-            previewFront.style.backgroundColor = (imageMode === 'fit') ? frontColor : '#ffffff';
-            if (imageMode === 'fit') {
-                previewImage.style.objectFit = 'contain';
-                previewImage.style.maxWidth = imageSize + '%';
-                previewImage.style.maxHeight = (parseInt(imageSize) * 0.7) + '%';
-                previewImage.style.width = 'auto';
-                previewImage.style.height = 'auto';
-            } else {
-                previewImage.style.objectFit = 'contain';
-                previewImage.style.maxWidth = '70%';
-                previewImage.style.maxHeight = '55%';
-                previewImage.style.width = 'auto';
-                previewImage.style.height = 'auto';
-            }
+            previewFront.style.backgroundColor = frontColor;
+            previewImage.classList.toggle('logo-custom', imageMode === 'custom');
+            previewImage.classList.toggle('logo-cover', imageMode === 'cover');
+            previewImage.style.setProperty('--logo-size', imageSize + '%');
+
+            const showName = document.getElementById('showNameInput').checked;
+            const showLogo = document.getElementById('showLogoInput').checked;
+            const showTags = document.getElementById('showTagsInput').checked;
+            previewTitle.hidden = !showName;
+            previewImage.hidden = !showLogo;
+            previewFront.classList.toggle('no-logo', !showLogo);
+            const previewStatus = document.getElementById('previewStatus');
+            previewStatus.hidden = !{{ settings.status_enabled|tojson }} || !document.getElementById('showStatusInput').checked;
+            previewStatus.classList.toggle('on-right', document.getElementById('tagPositionInput').value === 'top-left');
+            document.getElementById('nameFieldset').classList.toggle('is-off', !showName);
+            document.getElementById('tagsFieldset').classList.toggle('is-off', !showTags);
 
             // Update card title
             if (previewTitle) {
@@ -792,11 +871,24 @@
             previewBack.style.backgroundColor = color;
 
             // Update name or links
-            const linkInputs = document.querySelectorAll('input[name="link_text[]"]');
-            const linkTexts = Array.from(linkInputs).map(i => i.value).filter(v => v.trim());
+            const linkRows = Array.from(document.querySelectorAll('.link-row')).map(row => ({
+                text: row.querySelector('[name="link_text[]"]'),
+                url: row.querySelector('[name="link_url[]"]')
+            }));
+            const filled = linkRows.filter(row => row.url.value.trim());
+            // A card needs one address; empty extra rows are ignored when saving
+            linkRows.forEach((row, i) => {
+                row.url.required = i === 0 && !filled.length;
+                row.text.placeholder = linkLabel(row.url.value) || 'e.g. Docs';
+            });
+            const linkTexts = filled.map(row => row.text.value.trim() || linkLabel(row.url.value));
+
+            const flips = document.getElementById('flipInput').checked;
+            document.getElementById('flipHint').hidden = flips || linkTexts.length <= 1;
+            previewBack.hidden = document.getElementById('previewBackLabel').hidden = !flips && linkTexts.length <= 1;
 
             if (linkTexts.length <= 1) {
-                previewBack.innerHTML = `<span>${name}</span>`;
+                previewBack.innerHTML = `<span>${escapeHtml(name)}</span>`;
             } else if (linkTexts.length > 4) {
                 // Paginated view with arrows
                 const perPage = 4;
@@ -809,20 +901,14 @@
                 let html = `<div class="preview-paginated">`;
                 html += `<button class="preview-nav" onclick="event.stopPropagation(); previewPaginate(-1);" ${previewPage === 0 ? 'disabled' : ''}>‹</button>`;
                 html += `<div class="preview-links-list">`;
-                visibleLinks.forEach(t => html += `<a href="#">${t}</a>`);
+                visibleLinks.forEach(t => html += `<a href="#">${escapeHtml(t)}</a>`);
                 html += `</div>`;
                 html += `<button class="preview-nav" onclick="event.stopPropagation(); previewPaginate(1);" ${previewPage >= totalPages - 1 ? 'disabled' : ''}>›</button>`;
                 html += `</div>`;
                 previewBack.innerHTML = html;
             } else {
-                let linksHtml = linkTexts.map(t => `<a href="#">${t}</a>`).join('');
+                let linksHtml = linkTexts.map(t => `<a href="#">${escapeHtml(t)}</a>`).join('');
                 previewBack.innerHTML = linksHtml;
-            }
-
-            // Update preview image if pasted
-            const pastedImage = document.getElementById('pastedImage').value;
-            if (pastedImage) {
-                previewImage.src = pastedImage;
             }
 
             // Render tags in preview (front)
@@ -832,7 +918,7 @@
                 tagsContainer.remove();
             }
 
-            if (tags.length > 0) {
+            if (showTags && tags.length > 0) {
                 const tagBg = document.getElementById('tagBgColorInput').value || '#0f172a';
                 const tagOpacity = parseInt(document.getElementById('tagOpacityInput').value || 80) / 100;
                 const tagPos = document.getElementById('tagPositionInput').value || 'top-right';
@@ -841,8 +927,20 @@
                 tagsContainer.className = `tags-container tags-${tagPos}`;
 
                 const styleString = `background: ${tagBg}; opacity: ${tagOpacity};`;
-                tagsContainer.innerHTML = tags.map(t => `<span class="tag-badge preview-badge" style="${styleString}">${t}</span>`).join('');
+                tagsContainer.innerHTML = tags.map(t => `<span class="tag-badge preview-badge" style="${styleString}">${escapeHtml(t)}</span>`).join('');
                 previewFront.appendChild(tagsContainer);
+            }
+        }
+
+        // The text a link gets when none is typed; the server does the same
+        function linkLabel(url) {
+            url = url.trim();
+            if (!url) return '';
+            try {
+                const host = new URL(/^([a-z][a-z0-9+.-]*:\/\/|mailto:|tel:|\/|#)/i.test(url) ? url : 'http://' + url).hostname;
+                return host.replace(/^www\./, '') || url;
+            } catch {
+                return url;
             }
         }
 
@@ -851,21 +949,40 @@
             updatePreview();
         }
 
+        const DRAG_HANDLE = `
+            <button type="button" class="drag-handle" aria-label="Move link" title="Drag to move, or use the up and down arrow keys">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <circle cx="5" cy="3" r="1.5" /><circle cx="11" cy="3" r="1.5" />
+                    <circle cx="5" cy="8" r="1.5" /><circle cx="11" cy="8" r="1.5" />
+                    <circle cx="5" cy="13" r="1.5" /><circle cx="11" cy="13" r="1.5" />
+                </svg>
+            </button>`;
+
         function addLinkRow(text = '', url = '') {
             const container = document.getElementById('linksContainer');
             const div = document.createElement('div');
             div.className = 'link-row';
             div.innerHTML = `
-                <input type="text" name="link_text[]" placeholder="Link Text" value="${text}" required oninput="updatePreview()">
-                <input type="text" name="link_url[]" placeholder="URL" value="${url}" required>
-                <button type="button" class="btn btn-danger btn-small" onclick="this.parentElement.remove(); updatePreview();">×</button>
+                ${DRAG_HANDLE}
+                <label class="link-url">Address
+                    <input type="text" name="link_url[]" placeholder="https://..." autocomplete="off" inputmode="url" oninput="updatePreview()"></label>
+                <label class="link-text">Button text (optional)
+                    <input type="text" name="link_text[]" dir="auto" autocomplete="off" oninput="updatePreview()"></label>
+                <button type="button" class="btn btn-danger btn-small" title="Remove link" aria-label="Remove link" onclick="this.parentElement.remove(); updatePreview();">×</button>
             `;
+            // Set values as properties, so quotes in the text cannot break the HTML
+            div.querySelector('[name="link_text[]"]').value = text;
+            div.querySelector('[name="link_url[]"]').value = url;
             container.appendChild(div);
             updatePreview();
         }
 
+        function focusLastLink() {
+            document.querySelector('.link-row:last-child [name="link_url[]"]').focus();
+        }
+
         function editSystem(btn) {
-            const id = btn.dataset.id;
+            const id = btn.closest('.card-row').dataset.index;
             const name = btn.dataset.name;
             const tags = JSON.parse(btn.dataset.tags || '[]');
             const tagBgColor = btn.dataset.tagBgColor || '#0f172a';
@@ -886,11 +1003,10 @@
             const links = JSON.parse(btn.dataset.links);
             const pages = JSON.parse(btn.dataset.pages);
 
-            document.getElementById('formTitle').scrollIntoView({ behavior: 'smooth' });
-
-            document.getElementById('formTitle').innerText = 'Edit Card';
-            document.getElementById('submitBtn').innerText = 'Update Card';
-            document.getElementById('cancelBtn').style.display = 'inline-block';
+            document.getElementById('formTitle').innerText = 'Edit card';
+            document.getElementById('submitBtn').innerText = 'Save changes';
+            document.getElementById('addAnotherBtn').hidden = true;
+            editorIsNew = false;
 
             const form = document.getElementById('systemForm');
             form.action = '/admin/update/' + id;
@@ -901,19 +1017,19 @@
             document.getElementById('tagOpacityInput').value = tagOpacity;
             document.getElementById('tagPositionInput').value = tagPosition;
             document.getElementById('colorInput').value = color;
-            document.getElementById('imageModeInput').value = imageMode;
+            setLogoSize(imageMode, imageSize);
             document.getElementById('frontColorInput').value = frontColor;
-            document.getElementById('imageSizeInput').value = imageSize;
-            document.getElementById('imageSizeValue').textContent = imageSize;
 
+            document.getElementById('showNameInput').checked = btn.dataset.showName !== 'false';
+            document.getElementById('showLogoInput').checked = btn.dataset.showLogo !== 'false';
+            document.getElementById('showTagsInput').checked = btn.dataset.showTags !== 'false';
+            document.getElementById('showStatusInput').checked = btn.dataset.showStatus !== 'false';
+            document.getElementById('flipInput').checked = btn.dataset.flipEnabled !== 'false';
             document.getElementById('titleBgEnabledInput').checked = titleBgEnabled;
             document.getElementById('titleBgColorInput').value = titleBgColor;
             document.getElementById('titleBgOpacityInput').value = titleBgOpacity;
             document.getElementById('titleTextLightInput').value = titleTextLight;
             document.getElementById('titleTextDarkInput').value = titleTextDark;
-
-            toggleFrontColor();
-            toggleTitleBgInputs();
 
             // Set page checkboxes
             document.querySelectorAll('#pagesCheckboxes input[type="checkbox"]').forEach(cb => {
@@ -929,12 +1045,13 @@
                 addLinkRow();
             }
 
-            // Load existing image to preview
-            // First clear any previously uploaded/pasted image
+            // Clear any previously chosen logo or uploaded image, then show the image of this card
+            logoName = '';
+            document.getElementById('logoSearch').value = '';
+            document.getElementById('presetImageInput').value = '';
             document.getElementById('pastedImage').value = '';
-            document.getElementById('preview').innerHTML = '';
-            document.getElementById('pasteArea').innerText = "Click here and Paste (Ctrl+V) an image, or Drag & Drop";
-            document.getElementById('fileInput').value = '';
+            markLogo(image);
+            filterLogos();
 
             if (image) {
                 let imagePath;
@@ -944,24 +1061,33 @@
                     imagePath = "/static/" + image;
                 } else {
                     imagePath = "/uploads/" + image;
-                } document.getElementById('previewImage').src = imagePath;
+                }
+                document.getElementById('previewImage').src = imagePath;
             }
 
             // Update preview back color
             document.getElementById('previewBack').style.backgroundColor = color;
             previewPage = 0;
             updatePreview();
+            openEditor();
         }
 
-        const defaultStyle = JSON.parse('{{ settings.get("default_card_style", {}) | tojson | safe }}');
-        function cancelEdit() {
-            document.getElementById('formTitle').innerText = 'Add New Card';
-            document.getElementById('submitBtn').innerText = 'Add Card';
-            document.getElementById('cancelBtn').style.display = 'none';
+        function resetForm() {
+            document.getElementById('formTitle').innerText = 'Add card';
+            document.getElementById('submitBtn').innerText = 'Add card';
+            document.getElementById('addAnotherBtn').hidden = false;
+            editorIsNew = true;
 
             const form = document.getElementById('systemForm');
             form.action = "{{ url_for('add_system') }}";
             form.reset();
+
+            // form.reset() does not touch hidden fields, so clear the chosen image here
+            logoName = '';
+            document.getElementById('presetImageInput').value = '';
+            document.getElementById('pastedImage').value = '';
+            markLogo('generic.png');
+            filterLogos();
 
             // Reset checkboxes to default only
             document.querySelectorAll('#pagesCheckboxes input[type="checkbox"]').forEach(cb => {
@@ -970,20 +1096,22 @@
 
             document.getElementById('linksContainer').innerHTML = '';
             addLinkRow();
-            document.getElementById('preview').innerHTML = '';
-            document.getElementById('pastedImage').value = '';
-            document.getElementById('pasteArea').innerText = "Click here and Paste (Ctrl+V) an image, or Drag & Drop";
 
             // Reset image mode and front color
-            document.getElementById('imageModeInput').value = defaultStyle.image_mode || 'fill';
+            setLogoSize(defaultStyle.image_mode || 'fill', defaultStyle.image_size || '80');
             document.getElementById('frontColorInput').value = defaultStyle.front_color || '#11161F';
-            document.getElementById('imageSizeInput').value = typeof defaultStyle.image_size !== 'undefined' ? defaultStyle.image_size : '80';
-            document.getElementById('imageSizeValue').textContent = typeof defaultStyle.image_size !== 'undefined' ? defaultStyle.image_size : '80';
+            document.getElementById('colorInput').value = defaultStyle.back_color || '#000000';
 
             // Reset tag customizations
             document.getElementById('tagBgColorInput').value = defaultStyle.tag_bg_color || '#0f172a';
             document.getElementById('tagOpacityInput').value = typeof defaultStyle.tag_opacity !== 'undefined' ? defaultStyle.tag_opacity : '80';
             document.getElementById('tagPositionInput').value = defaultStyle.tag_position || 'top-right';
+
+            document.getElementById('showNameInput').checked = defaultStyle.show_name !== false;
+            document.getElementById('showLogoInput').checked = defaultStyle.show_logo !== false;
+            document.getElementById('showTagsInput').checked = defaultStyle.show_tags !== false;
+            document.getElementById('showStatusInput').checked = defaultStyle.show_status !== false;
+            document.getElementById('flipInput').checked = defaultStyle.flip_enabled !== false;
 
             // Reset title customizations
             document.getElementById('titleBgEnabledInput').checked = defaultStyle.title_bg_enabled !== undefined ? defaultStyle.title_bg_enabled : true;
@@ -992,243 +1120,349 @@
             document.getElementById('titleTextLightInput').value = defaultStyle.title_text_light || '#1e293b';
             document.getElementById('titleTextDarkInput').value = defaultStyle.title_text_dark || '#e2e8f0';
 
-            toggleFrontColor();
-            toggleTitleBgInputs();
-
             // Reset preview card
             document.getElementById('previewImage').src = '/static/generic.png';
-            document.getElementById('previewBack').style.backgroundColor = '#000000';
             previewPage = 0;
             updatePreview();
         }
 
-        // ========== FILTER & PAGINATION ==========
-        let ITEMS_PER_PAGE = 5;
-        let currentPage = 1;
-        let allRows = [];
-        let filteredRows = [];
+        // ========== CARD EDITOR ==========
+        let editorIsNew = true;
+        let editorSnapshot = null; // null while the editor is closed
 
-        function changeItemsPerPage(val) {
-            ITEMS_PER_PAGE = parseInt(val);
-            currentPage = 1;
-            renderPage();
-        }
-
-        function initPagination() {
-            allRows = Array.from(document.querySelectorAll('.card-row'));
-            filteredRows = allRows;
-            renderPage();
-        }
-
-        function filterCards(query) {
-            const q = query.toLowerCase();
-            filteredRows = allRows.filter(row => row.dataset.search.includes(q));
-            currentPage = 1;
-            renderPage();
-        }
-
-        function renderPage() {
-            // Hide all rows
-            allRows.forEach(row => row.style.display = 'none');
-
-            // Show filtered rows for current page
-            const start = (currentPage - 1) * ITEMS_PER_PAGE;
-            const end = start + ITEMS_PER_PAGE;
-            filteredRows.slice(start, end).forEach(row => row.style.display = '');
-
-            renderPaginationControls();
-        }
-
-        function renderPaginationControls() {
-            const totalPages = Math.ceil(filteredRows.length / ITEMS_PER_PAGE);
-            const container = document.getElementById('pagination');
-            container.innerHTML = '';
-
-            if (totalPages <= 1) return;
-
-            for (let i = 1; i <= totalPages; i++) {
-                const btn = document.createElement('button');
-                btn.className = 'btn btn-small' + (i === currentPage ? '' : ' btn-secondary');
-                btn.innerText = i;
-                btn.onclick = () => { currentPage = i; renderPage(); };
-                container.appendChild(btn);
-            }
-        }
-
-        function bindEvents() {
-            document.querySelectorAll('.edit-btn').forEach(btn => {
-                btn.addEventListener('click', () => editSystem(btn));
+        function showEditorTab(name, remember = false) {
+            document.querySelectorAll('.editor-tabs button').forEach(btn => {
+                btn.setAttribute('aria-selected', btn.dataset.panel === name);
             });
-            initPagination();
+            document.getElementById('panelDetails').hidden = name !== 'details';
+            document.getElementById('panelLook').hidden = name !== 'look';
+            if (remember && !editorIsNew) localStorage.setItem('editorTab', name);
         }
 
-        // Move Card Logic (AJAX)
-        async function moveCard(direction, visualIndex) {
+        function readEditor() {
+            const data = new FormData(document.getElementById('systemForm'));
+            return new URLSearchParams(data).toString();
+        }
+
+        const editorIsDirty = () => editorSnapshot !== null && readEditor() !== editorSnapshot;
+
+        function openEditor() {
+            document.getElementById('cardsList').hidden = true;
+            document.getElementById('cardEditor').hidden = false;
+            window.scrollTo(0, 0);
+            editorSnapshot = readEditor();
+            styleSnapshot = readStyle();
+            contentSnapshot = readContent();
+            chosenFields.clear();
+            // A new card starts with its name; for an existing card, open the tab that was used last
+            showEditorTab(!editorIsNew && localStorage.getItem('editorTab') === 'look' ? 'look' : 'details');
+        }
+
+        function startAdd() {
+            resetForm();
+            // Adding while one page is shown most likely means adding to that page
+            const page = document.getElementById('pageFilter').value;
+            if (page) {
+                document.querySelectorAll('#pagesCheckboxes input').forEach(cb => { cb.checked = cb.value === page; });
+            }
+            openEditor();
+            document.getElementById('nameInput').focus();
+        }
+
+        function closeEditor() {
+            if (editorIsDirty() && !confirm('Discard your changes?')) return;
+            editorSnapshot = null;
+            const returnUrl = document.getElementById('returnUrlInput').value;
+            if (/^\/(?![\/\\])/.test(returnUrl)) {
+                // The editor was opened from the dashboard, so go back there
+                window.location.href = returnUrl + (returnUrl.includes('?') ? '&' : '?') + 'edit=1';
+                return;
+            }
+            if (window.location.hash) history.replaceState(null, '', window.location.pathname);
+            document.getElementById('cardEditor').hidden = true;
+            document.getElementById('cardsList').hidden = false;
+        }
+
+        window.addEventListener('beforeunload', e => {
+            if (editorIsDirty()) e.preventDefault();
+        });
+
+        // ========== MESSAGES ==========
+        const MESSAGES = {
+            card_added: 'Card added', card_updated: 'Card saved', card_deleted: 'Card deleted', card_copied: 'Card copied',
+            page_added: 'Page added', page_renamed: 'Page renamed', page_deleted: 'Page deleted',
+            default_style_saved: 'Default style saved', style_applied: 'Style applied to all cards',
+            stale: 'The cards were changed in another window, so nothing was saved. The list is now up to date; please try again.',
+        };
+
+        function showMessage(text, isError = false) {
+            const box = document.getElementById('adminMessage');
+            box.textContent = text;
+            box.classList.toggle('is-error', isError);
+            box.hidden = false;
+            clearTimeout(showMessage.timer);
+            if (!isError) showMessage.timer = setTimeout(() => { box.hidden = true; }, 4000);
+        }
+
+        // ========== CARDS LIST ==========
+        let cardsVersion = {{ cards_version | tojson }};
+        let savingOrder = false;
+
+        function filterCards() {
+            const query = document.getElementById('cardFilter').value.trim().toLowerCase();
+            const page = document.getElementById('pageFilter').value;
+            const rows = document.querySelectorAll('.card-row');
+            let shown = 0;
+            rows.forEach(row => {
+                const match = row.dataset.search.includes(query) && (!page || JSON.parse(row.dataset.pages).includes(page));
+                row.hidden = !match;
+                if (match) shown++;
+            });
+            document.getElementById('cardCount').textContent = shown === rows.length ? rows.length : `${shown} of ${rows.length}`;
+            document.getElementById('cardsEmpty').hidden = shown > 0;
+            sessionStorage.setItem('cardFilters', JSON.stringify([query, page]));
+
+            // The order belongs to a page, so cards can be dragged only while one page is shown
+            document.getElementById('cardsBody').classList.toggle('no-drag', !page);
+            document.getElementById('orderHint').hidden = !page;
+            document.getElementById('choosePageHint').hidden = !!page;
+            sortCardRows();
+        }
+
+        function showPageCards(pageId) {
+            document.getElementById('cardFilter').value = '';
+            document.getElementById('pageFilter').value = pageId;
+            filterCards();
+            switchTab('cards');
+        }
+
+        function cardAction(btn, action) {
+            if (savingOrder) return;
+            const row = btn.closest('.card-row');
+            if (action === 'delete' && !confirm('Delete card ' + row.dataset.name + '?')) return;
+            const form = document.getElementById('cardActionForm');
+            form.action = `/admin/${action}/${row.dataset.index}`;
+            form.elements.version.value = cardsVersion;
+            form.submit();
+        }
+
+        // ========== DRAG AND DROP ==========
+        async function postOrder(url, body) {
+            savingOrder = true;
+            document.querySelectorAll('.sort-list').forEach(list => list.classList.add('is-saving'));
             try {
-                // Find current row
-                const currentRow = document.querySelector(`tr.card-row[data-index="${visualIndex}"]`);
-                if (!currentRow) return;
-
-                // Find target row based on direction and VISIBILITY
-                let targetRow = null;
-                let sibling = direction === 'up' ? currentRow.previousElementSibling : currentRow.nextElementSibling;
-
-                while (sibling) {
-                    if (sibling.classList.contains('card-row') && sibling.style.display !== 'none') {
-                        targetRow = sibling;
-                        break;
-                    }
-                    sibling = direction === 'up' ? sibling.previousElementSibling : sibling.nextElementSibling;
-                }
-
-                if (!targetRow) return; // No visible item to swap with
-
-                const fromIndex = parseInt(visualIndex);
-                const toIndex = parseInt(targetRow.dataset.index);
-
-                // Save current page before move
-                const savedPage = currentPage;
-                const savedFilter = document.getElementById('cardFilter').value;
-
-                // Use a new route for targeted move
-                const url = `/admin/move-to/${fromIndex}/${toIndex}`;
-
-                const response = await fetch(url, { method: 'POST' });
-
-                if (response.ok) {
-                    const html = await response.text();
-                    const parser = new DOMParser();
-                    const doc = parser.parseFromString(html, 'text/html');
-                    const newBody = doc.getElementById('cardsBody');
-                    document.getElementById('cardsBody').innerHTML = newBody.innerHTML;
-
-                    bindEvents();
-
-                    // Restore filter and page
-                    if (savedFilter) {
-                        document.getElementById('cardFilter').value = savedFilter;
-                        filterCards(savedFilter);
-                    }
-                    currentPage = savedPage;
-                    renderPage();
-                }
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(result.error || 'The server did not accept the change');
+                showMessage('Order saved');
+                return result;
             } catch (error) {
-                console.error('Error moving card:', error);
+                showMessage(`The new order was not saved: ${error.message}. Please reload the page.`, true);
+                return null;
+            } finally {
+                savingOrder = false;
+                document.querySelectorAll('.sort-list').forEach(list => list.classList.remove('is-saving'));
             }
         }
 
+        async function saveCardOrder() {
+            const list = document.getElementById('cardsBody');
+            const page = document.getElementById('pageFilter').value;
+            // Hidden (filtered out) cards keep their places; the visible ones trade places among themselves
+            const visible = Array.from(list.querySelectorAll('.card-row:not([hidden])'));
+            const order = visible.map(row => parseInt(row.dataset.index));
+            const before = [...visible].sort(byPageOrder(page));
+            if (!page || visible.every((row, i) => row === before[i])) return sortCardRows();
 
-        async function movePage(direction, pageId) {
-            try {
-                const url = `/admin/pages/move/${direction}/${pageId}`;
-                const response = await fetch(url, { method: 'POST' });
-                if (response.ok) {
-                    // Start simplified reload to just refresh page
-                    window.location.reload();
-                }
-            } catch (error) {
-                console.error('Error moving page:', error);
+            const result = await postOrder('/api/reorder', { order, page, version: cardsVersion });
+            if (result) {
+                list.querySelectorAll('.card-row').forEach(row => {
+                    const place = result.order.indexOf(parseInt(row.dataset.index));
+                    if (place === -1) return;
+                    row.dataset.pageOrder = JSON.stringify({ ...JSON.parse(row.dataset.pageOrder), [page]: place });
+                });
+                cardsVersion = result.version;
+                document.querySelector('#systemForm [name="version"]').value = cardsVersion;
             }
+            sortCardRows(); // after a failure this puts the rows back
+        }
+
+        // Cards without a place on the page come last, in the order of the main list; the server does the same
+        function byPageOrder(page) {
+            const place = row => JSON.parse(row.dataset.pageOrder)[page] ?? Number.MAX_SAFE_INTEGER;
+            return (a, b) => place(a) - place(b) || a.dataset.index - b.dataset.index;
+        }
+
+        function sortCardRows() {
+            const list = document.getElementById('cardsBody');
+            const focused = document.activeElement;
+            Array.from(list.children).sort(byPageOrder(document.getElementById('pageFilter').value)).forEach(row => list.append(row));
+            if (list.contains(focused)) focused.focus();
+        }
+
+        let savedPageOrder = [];
+        const readPageOrder = () => Array.from(document.querySelectorAll('.page-row')).map(row => row.dataset.page);
+
+        async function savePageOrder() {
+            const order = readPageOrder();
+            if (order.join('\n') === savedPageOrder.join('\n')) return;
+            if (await postOrder('/api/pages/reorder', { order })) savedPageOrder = order;
+
+            // Show the saved order in the list and in the menu
+            const focused = document.activeElement;
+            const list = document.getElementById('pagesBody');
+            const links = document.querySelector('.nav-links');
+            const find = (parent, id) => Array.from(parent.children).find(el => el.dataset.page === id);
+            savedPageOrder.forEach(id => list.append(find(list, id)));
+            [...savedPageOrder].reverse().forEach(id => links.prepend(find(links, id)));
+            if (list.contains(focused)) focused.focus();
+        }
+
+        function makeSortable(list, onMove) {
+            if (window.Sortable) {
+                new Sortable(list, {
+                    handle: '.drag-handle',
+                    animation: 150,
+                    ghostClass: 'row-ghost',
+                    onEnd: onMove
+                });
+            }
+            // The same with the keyboard, for people who cannot drag
+            list.addEventListener('keydown', async e => {
+                const handle = e.target.closest('.drag-handle');
+                if (!handle || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+                e.preventDefault();
+                if (savingOrder) return;
+                const up = e.key === 'ArrowUp';
+                const row = Array.from(list.children).find(el => el.contains(handle));
+                let other = row;
+                do { other = up ? other.previousElementSibling : other.nextElementSibling; } while (other && other.hidden);
+                if (!other) return;
+                if (up) other.before(row); else other.after(row);
+                handle.focus();
+                await onMove();
+                handle.focus();
+            });
         }
 
         document.addEventListener('DOMContentLoaded', () => {
-            bindEvents();
-            cancelEdit(); // apply default stylings directly to the New Card form
+            resetForm(); // apply default stylings directly to the new card form
+            document.querySelectorAll('.edit-btn').forEach(btn => {
+                btn.addEventListener('click', () => { if (!savingOrder) editSystem(btn); });
+            });
 
-            // Init filter
-            const filterInput = document.getElementById('cardFilter');
-            if (filterInput) {
-                filterInput.addEventListener('input', (e) => filterCards(e.target.value));
-            }
+            // Keep the filters after saving or deleting a card
+            const pageFilter = document.getElementById('pageFilter');
+            const onlyPage = pageFilter.options.length === 2 ? pageFilter.options[1].value : '';
+            const [query, page] = JSON.parse(sessionStorage.getItem('cardFilters')) || ['', onlyPage];
+            document.getElementById('cardFilter').value = query;
+            pageFilter.value = page;
+            if (pageFilter.selectedIndex === -1) pageFilter.value = ''; // that page was deleted
+            document.getElementById('cardFilter').addEventListener('input', filterCards);
+            pageFilter.addEventListener('change', filterCards);
+            filterCards();
 
-            // Restore page from URL hash if present
-            const hash = window.location.hash;
-            if (hash && hash.startsWith('#edit-')) {
-                const editId = hash.replace('#edit-', '');
-                const editBtn = document.querySelector(`.edit-btn[data-id="${editId}"]`);
-                if (editBtn) {
-                    // Navigate pagination to show this card's row
-                    const row = editBtn.closest('.card-row');
-                    if (row) {
-                        const rowIndex = filteredRows.indexOf(row);
-                        if (rowIndex >= 0) {
-                            currentPage = Math.floor(rowIndex / ITEMS_PER_PAGE) + 1;
-                            renderPage();
-                        }
-                    }
-                    // Trigger edit
-                    setTimeout(() => editSystem(editBtn), 100);
-                }
-            } else if (hash && hash.startsWith('#page=')) {
-                const pageNum = parseInt(hash.replace('#page=', ''));
-                if (!isNaN(pageNum) && pageNum > 0) {
-                    currentPage = pageNum;
-                    renderPage();
-                }
-            }
+            savedPageOrder = readPageOrder();
+            makeSortable(document.getElementById('cardsBody'), saveCardOrder);
+            makeSortable(document.getElementById('pagesBody'), savePageOrder);
+            makeSortable(document.getElementById('linksContainer'), () => updatePreview());
 
-            // Save current page when form is submitted
-            const form = document.getElementById('systemForm');
-            if (form) {
-                form.addEventListener('submit', (e) => {
-                    document.getElementById('returnPageInput').value = currentPage;
-                    // Store in URL hash so it persists after redirect
-                    sessionStorage.setItem('adminPage', currentPage);
+            // Offer to save a page name only after it was changed
+            document.querySelectorAll('.rename-form').forEach(form => {
+                const input = form.elements.page_name;
+                input.addEventListener('input', () => {
+                    form.querySelector('button').hidden = input.value.trim() === input.defaultValue;
                 });
+            });
+
+            const params = new URLSearchParams(window.location.search);
+            const message = params.get('msg');
+            let addAnother = false;
+            if (message) {
+                if (MESSAGES[message]) showMessage(MESSAGES[message], message === 'stale');
+                params.delete('msg');
+                addAnother = params.has('add');
+                params.delete('add');
+                const rest = params.toString();
+                history.replaceState(null, '', window.location.pathname + (rest ? '?' + rest : '') + window.location.hash);
             }
 
-            // Restore page from session storage after form submission
-            const savedPage = sessionStorage.getItem('adminPage');
-            if (savedPage) {
-                currentPage = parseInt(savedPage);
-                sessionStorage.removeItem('adminPage');
-                renderPage();
+            // Edit link from the dashboard
+            const editMatch = window.location.hash.match(/^#edit-(\d+)$/);
+            const editRow = editMatch && document.querySelector(`.card-row[data-index="${editMatch[1]}"]`);
+            if (editRow) {
+                editSystem(editRow.querySelector('.edit-btn'));
+            } else {
+                document.getElementById('returnUrlInput').value = '';
+                if (addAnother) startAdd();
             }
+
+            const form = document.getElementById('systemForm');
+            form.addEventListener('submit', () => { editorSnapshot = null; });
+            // The browser can only point at a missing field when it is visible
+            form.addEventListener('invalid', () => showEditorTab('details'), true);
         });
 
-        // Paste Image Logic
-        const pasteArea = document.getElementById('pasteArea');
-        const preview = document.getElementById('preview');
-        const hiddenInput = document.getElementById('pastedImage');
+        // ========== UPLOADED IMAGE ==========
+        const logoSection = document.getElementById('logoSection');
         const fileInput = document.getElementById('fileInput');
 
-        // File input change handler
-        fileInput.addEventListener('change', (e) => {
-            if (e.target.files && e.target.files[0]) {
-                handleImage(e.target.files[0]);
+        fileInput.addEventListener('change', () => {
+            if (fileInput.files[0]) handleImage(fileInput.files[0]);
+            fileInput.value = ''; // the image travels in pasted_image, so choosing the same file again works
+        });
+
+        // Paste works anywhere in the open editor; pasted text is left alone
+        document.addEventListener('paste', e => {
+            if (editorSnapshot === null) return;
+            const file = Array.from(e.clipboardData.files).find(f => f.type.startsWith('image/'));
+            if (file) {
+                e.preventDefault();
+                handleImage(file);
             }
         });
 
-        pasteArea.addEventListener('paste', (e) => {
-            const items = (e.clipboardData || e.originalEvent.clipboardData).items;
-            for (let item of items) {
-                if (item.kind === 'file' && item.type.startsWith('image/')) {
-                    handleImage(item.getAsFile());
-                }
-            }
-        });
-
-        pasteArea.addEventListener('dragover', (e) => { e.preventDefault(); pasteArea.classList.add('active'); });
-        pasteArea.addEventListener('dragleave', () => pasteArea.classList.remove('active'));
-        pasteArea.addEventListener('drop', (e) => {
+        logoSection.addEventListener('dragover', e => { e.preventDefault(); logoSection.classList.add('drop-target'); });
+        logoSection.addEventListener('dragleave', () => logoSection.classList.remove('drop-target'));
+        logoSection.addEventListener('drop', e => {
             e.preventDefault();
-            pasteArea.classList.remove('active');
-            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-                handleImage(e.dataTransfer.files[0]);
-            }
+            logoSection.classList.remove('drop-target');
+            if (e.dataTransfer.files[0]) handleImage(e.dataTransfer.files[0]);
         });
 
-        function handleImage(blob) {
+        // Enter in the logo search picks the first match instead of saving the card
+        document.getElementById('logoSearch').addEventListener('keydown', e => {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            const query = e.target.value.trim().toLowerCase();
+            const tile = query && Array.from(document.querySelectorAll('.logo-tile'))
+                .find(t => t.dataset.name.toLowerCase().includes(query));
+            if (tile) chooseLogo(tile);
+        });
+
+        function handleImage(file) {
+            if (!/^image\/(png|jpeg|gif|webp|svg\+xml|x-icon|vnd\.microsoft\.icon|bmp|avif)$/.test(file.type)) {
+                showMessage('This file type is not supported. Please use a PNG, JPG, SVG, GIF or WebP image.', true);
+                return;
+            }
+            if (file.size > 10 * 1024 * 1024) {
+                showMessage('This image is too large. The limit is 10 MB.', true);
+                return;
+            }
             const reader = new FileReader();
-            reader.onload = (event) => {
-                const dataUrl = event.target.result;
-                preview.innerHTML = `<img src="${dataUrl}" style="max-height: 100px; border: 1px solid #ccc;">`;
-                hiddenInput.value = dataUrl;
-                pasteArea.innerText = "Image captured!";
-                // Directly update preview card image
-                document.getElementById('previewImage').src = dataUrl;
+            reader.onload = () => {
+                document.getElementById('pastedImage').value = reader.result;
+                document.getElementById('presetImageInput').value = '';
+                document.getElementById('previewImage').src = reader.result;
+                markLogo(null);
+                filterLogos();
+                showMessage('Image added');
             };
-            reader.readAsDataURL(blob);
+            reader.readAsDataURL(file);
         }
 
         function toggleDarkMode() {
@@ -1238,22 +1472,95 @@
             updatePreview(); // Re-render preview card to reflect dark mode
         }
 
-        function submitBulkStyle(action) {
-            if (action === 'all' && !confirm('Are you sure? This will overwrite the styling for ALL existing cards with the current settings shown on the left.')) return;
+        // ========== LOOK FOR ALL CARDS ==========
+        // What people see in the list of changes, and the form fields behind it
+        const STYLE_ITEMS = [
+            ['Show name', ['show_name']], ['Show logo', ['show_logo']], ['Show tags', ['show_tags']],
+            ['Turn over on hover', ['flip_enabled']], ['Status dot', ['show_status']],
+            ['Front color', ['front_color']], ['Back color', ['back_color']], ['Logo size', ['image_mode', 'image_size']],
+            ['Name color, light mode', ['title_text_light']], ['Name color, dark mode', ['title_text_dark']],
+            ['Name background', ['title_bg_enabled']], ['Name background color', ['title_bg_color']],
+            ['Name background opacity', ['title_bg_opacity']],
+            ['Tag color', ['tag_bg_color']], ['Tag opacity', ['tag_opacity']], ['Tag position', ['tag_position']],
+        ];
+        const STYLE_FIELDS = STYLE_ITEMS.flatMap(([, fields]) => fields);
+        const chosenFields = new Set(); // fields set by a ready-made look, even when the value stayed the same
+        let styleSnapshot = {};
+        let contentSnapshot = '';
 
-            const form = document.getElementById('systemForm');
-            const oldAction = form.action;
-            form.action = '/admin/bulk_style';
+        const styleInput = name => document.querySelector(`#systemForm [name="${name}"]:not([type="hidden"])`);
 
-            let bulkInput = document.getElementById('bulkActionInput');
-            if (!bulkInput) {
-                bulkInput = document.createElement('input');
-                bulkInput.type = 'hidden';
-                bulkInput.name = 'bulk_action';
-                bulkInput.id = 'bulkActionInput';
-                form.appendChild(bulkInput);
+        function readStyle() {
+            return Object.fromEntries(STYLE_FIELDS.map(name => {
+                const input = styleInput(name);
+                return [name, input.type === 'checkbox' ? input.checked : input.value];
+            }));
+        }
+
+        function readContent() {
+            const entries = [...new FormData(document.getElementById('systemForm'))];
+            return JSON.stringify(entries.filter(([name]) => !STYLE_FIELDS.includes(name)));
+        }
+
+        // The new value of an item, in words; colors also get a small sample
+        function describeStyle(fields) {
+            const input = styleInput(fields[0]);
+            const value = document.createElement('span');
+            value.className = 'bulk-value';
+            if (input.type === 'color') {
+                const known = document.querySelector(`.swatch[data-color="${input.value}"]`);
+                const sample = document.createElement('i');
+                sample.style.background = input.value;
+                value.append(sample, known ? known.title : input.value);
+            } else if (input.type === 'checkbox') {
+                value.textContent = input.checked ? 'On' : 'Off';
+            } else if (input.type === 'range') {
+                value.textContent = input.value + '%';
+            } else {
+                value.textContent = input.selectedOptions[0].textContent;
+                if (input.value === 'custom') value.textContent += `, ${styleInput('image_size').value}%`;
             }
-            bulkInput.value = action;
+            return value;
+        }
+
+        function askBulkStyle(whole = false) {
+            const now = readStyle();
+            const items = STYLE_ITEMS.filter(([, fields]) => whole
+                || fields.some(name => now[name] !== styleSnapshot[name] || chosenFields.has(name)));
+            const count = document.querySelectorAll('.card-row').length;
+            const get = id => document.getElementById(id);
+
+            get('bulkTitle').textContent = items.length ? `Change all ${count} cards?` : 'No changes to apply';
+            get('bulkIntro').textContent = items.length
+                ? 'Only these details will change, on every card of every page:'
+                : 'You did not change the look since you opened this card. You can copy its whole look instead.';
+            get('bulkList').replaceChildren(...items.map(([label, fields]) => {
+                const row = document.createElement('li');
+                row.append(label, describeStyle(fields));
+                return row;
+            }));
+            get('bulkNote').textContent = 'This cannot be undone.'
+                + (editorIsNew ? ' The new card in this form is not added.'
+                    : readContent() !== contentSnapshot ? ' Your other changes to this card (name, links, logo...) are not saved.' : '');
+            get('bulkNote').hidden = !items.length;
+            get('bulkWhole').hidden = !!items.length;
+            get('bulkConfirm').hidden = !items.length;
+            get('bulkConfirm').onclick = () => submitBulkStyle('all', items.flatMap(([, fields]) => fields));
+            if (!get('bulkDialog').open) get('bulkDialog').showModal();
+        }
+
+        function submitBulkStyle(action, fields = []) {
+            const form = document.getElementById('systemForm');
+            editorSnapshot = null;
+            form.action = '/admin/bulk_style';
+            for (const [name, value] of [['bulk_action', action], ['changed', fields.join(',')]]) {
+                if (name === 'changed' && action !== 'all') continue;
+                const input = document.createElement('input');
+                input.type = 'hidden';
+                input.name = name;
+                input.value = value;
+                form.append(input);
+            }
             form.submit();
         }
     </script>

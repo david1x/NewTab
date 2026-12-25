@@ -6,5 +6,6 @@ services:
     volumes:
       - ./data:/app/data
     environment:
-      - FLASK_ENV=development
+      # Set this in a .env file to protect the admin panel; empty means no login
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
     restart: unless-stopped
