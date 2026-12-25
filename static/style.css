@@ -339,6 +339,63 @@ body {
 	color: white;
 }
 
+/* Some links work and some do not: the number says how many do not answer */
+.status-dot.is-partial {
+	background: #fbbf24;
+}
+
+.status-dot.is-partial::after {
+	content: attr(data-down);
+	display: block;
+	font-size: 10px;
+	font-weight: 800;
+	line-height: 12px;
+	text-align: center;
+	color: #1e293b;
+}
+
+/* The status of one link, on the back of the card */
+.element a,
+.paginated-link,
+.link-nav {
+	position: relative;
+}
+
+.link-dot {
+	position: absolute;
+	top: 50%;
+	left: 6px;
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	transform: translateY(-50%);
+	background: #94a3b8;
+}
+
+.link-dot.is-up {
+	background: #22c55e;
+}
+
+.link-dot.is-down {
+	background: #ef4444;
+}
+
+.element a:has(.link-dot.is-down),
+.paginated-link:has(.link-dot.is-down) {
+	border-color: #ef4444;
+}
+
+.link-nav.has-problem::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	right: 0;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #ef4444;
+}
+
 /* Tags Style */
 .tags-container {
 	position: absolute;

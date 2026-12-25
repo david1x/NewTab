@@ -12,7 +12,7 @@ A modern, customizable homepage manager with flip-card navigation and dynamic pa
 - 🎨 **Customizable Cards** - Set images, colors, ready-made looks and multiple links per card, and hide the parts you do not need
 - 🖱️ **Drag and Drop** - Move cards, pages and links by dragging, or with the arrow keys
 - 📱 **Centered Responsive Layout** - Advanced CSS Grid with centered flex balancing for perfectly aligned rows
-- 🟢 **Service Status** - A green or red dot on each card shows if its first link answers (checked by the server, so in Docker `localhost` means the container)
+- 🟢 **Service Status** - Every link is checked on its own. The dot on the card is green when all links answer, yellow with a number when some do not, and red when none does; the back shows which ones (checked by the server, so in Docker `localhost` means the container)
 - ⚡ **Smart Pagination** - Smooth link pagination for cards with many URLs
 
 ## Included Presets

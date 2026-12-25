@@ -121,7 +121,8 @@ class AppTest(unittest.TestCase):
         self.assertEqual((self.page_names('x'), self.page_names('y')), ('CBA', 'ABCD'))
         self.assertEqual(self.names(), list('ABCD'))
         html = self.client.get('/?page=x').text
-        self.assertLess(html.index('data-index="2"'), html.index('data-index="0"'))
+        ids = [s['id'] for s in self.data()['systems']]
+        self.assertLess(html.index(f'data-id="{ids[2]}"'), html.index(f'data-id="{ids[0]}"'))
         for order, page in (([3, 0], 'x'), ([0, 0], 'x'), ([0], 'nope'), ([0], ['x'])):
             self.assertEqual(self.client.post('/api/reorder', json={'order': order, 'page': page}).status_code, 400)
 
@@ -132,6 +133,36 @@ class AppTest(unittest.TestCase):
         self.assertEqual(self.page_names('x'), 'cC (Copy)BAE')
         self.client.post('/admin/pages/delete/x')
         self.assertFalse(any('x' in s.get('page_order', {}) for s in self.data()['systems']))
+
+    def test_drag_from_an_outdated_page(self):
+        for name in 'ABC':
+            self.add(name)
+        ids = [s['id'] for s in self.data()['systems']]
+        old = newtab.cards_version(self.data()['systems'])
+        # Meanwhile, another window changes a card, deletes one and adds one
+        self.client.post('/admin/update/0', data={'name': 'a', 'front_color': '#123456'})
+        self.client.post('/admin/delete/1')
+        self.add('D')
+        response = self.client.post('/api/reorder', json={'order': [ids[2], ids[1], ids[0]], 'page': 'default', 'version': old})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.page_names('default'), 'CaD')
+        self.assertNotIn('version', response.json)
+        self.assertIn('stale', self.client.post('/admin/delete/0', data={'version': old}).location)
+        for bad in ([ids[0], ids[0]], ['x', 1]):
+            self.assertEqual(self.client.post('/api/reorder', json={'order': bad, 'page': 'default'}).status_code, 400)
+
+    def test_cards_without_id_get_a_stable_one(self):
+        with open(newtab.DATA_FILE, 'w') as f:
+            json.dump({'systems': [{'name': 'Same'}, {'name': 'Same'}, {'name': 'X', 'id': 'x'}, {'name': 'Y', 'id': 'x'}]}, f)
+        ids = [s['id'] for s in self.data()['systems']]
+        self.assertEqual(len(set(ids)), 4)
+        self.assertEqual(ids, [s['id'] for s in self.data()['systems']])
+        self.client.post('/api/reorder', json={'order': ids[::-1], 'page': 'default'})
+        self.client.post('/admin/update/0', data={'name': 'Renamed'})
+        self.client.post('/admin/duplicate/0')
+        after = [s['id'] for s in self.data()['systems']]
+        self.assertEqual([after[0], *after[2:]], ids)
+        self.assertEqual(len(set(after)), 5)
 
     def test_parts_of_a_card_can_be_hidden(self):
         self.add('Visible', tag='mytag')
@@ -182,6 +213,13 @@ class AppTest(unittest.TestCase):
         self.assertEqual(result, expected)
         self.assertEqual(self.client.get('/').text.count('class="status-dot'), len(expected))
         self.assertEqual(self.client.get('/status?page=other').json, {})
+
+        # Every link of a card is checked on its own
+        self.client.post('/admin/pages/add', data={'page_name': 'multi'})
+        links = [base + '/ok', base + '/broken', 'mailto:a@example.com', base + '/ok']
+        self.add(**{'link_text[]': ['a', 'b', 'c', 'd'], 'link_url[]': links, 'assigned_pages[]': 'multi'})
+        self.assertEqual(self.client.get('/status?page=multi').json, {base + '/ok': True, base + '/broken': False})
+        self.assertEqual(self.client.get('/?page=multi').text.count('class="link-dot'), 3)
 
         self.client.post('/admin/settings', data={})
         self.assertEqual(self.client.get('/status').json, {})

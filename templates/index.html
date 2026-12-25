@@ -1,3 +1,4 @@
+{% macro link_dot(url, checked) %}{% if url in checked %}<span class="link-dot" role="img" aria-label="Checking" data-url="{{ url }}"></span>{% endif %}{% endmacro %}
 <!DOCTYPE html>
 <html lang="en">
 
@@ -84,7 +85,7 @@
 		{% set many_links = system.links|length > 4 %}
 		{% set main_link = system.links[0].url if one_link else '#' %}
 
-		<div class="card-wrapper" data-index="{{ system._index }}" {% if one_link
+		<div class="card-wrapper" data-id="{{ system.id }}" {% if one_link
 			%}data-url="{{ main_link }}"
 			onclick="if(!document.body.classList.contains('edit-mode'))window.open(this.dataset.url, '_blank', 'noopener')"
 			style="cursor: pointer; --title-color-light: {{ system.get('title_text_light', '#1e293b') }}; --title-color-dark: {{ system.get('title_text_dark', '#e2e8f0') }}; --title-color: var(--title-color-light);"
@@ -92,7 +93,7 @@
 			style="--title-color-light: {{ system.get('title_text_light', '#1e293b') }}; --title-color-dark: {{ system.get('title_text_dark', '#e2e8f0') }}; --title-color: var(--title-color-light);"
 			{% endif %}>
 			<div class="card-edit-overlay">
-				<a href="{{ url_for('admin') }}?return_url={{ request.full_path | urlencode }}#edit-{{ system._index }}"
+				<a href="{{ url_for('admin') }}?return_url={{ request.full_path | urlencode }}#edit-{{ system.id }}"
 					class="edit-overlay-btn edit-btn" title="Edit">✏️</a>
 				<button class="edit-overlay-btn delete-btn" onclick="deleteCard({{ system._index }})"
 					title="Delete">🗑️</button>
@@ -118,9 +119,9 @@
 						</div>
 						{% endif %}
 
-						{% if system._status_url %}
+						{% if system._status_urls %}
 						<span class="status-dot{% if system.tag_position == 'top-left' %} on-right{% endif %}" role="img"
-							aria-label="Checking" data-url="{{ system._status_url }}"></span>
+							aria-label="Checking" data-urls='{{ system._status_urls|tojson }}'></span>
 						{% endif %}
 
 						{% if not show_logo %}
@@ -156,7 +157,7 @@
 							<div class="links-container">
 								{% for link in system.links %}
 								<a href="{{ link.url }}" target="_blank" rel="noopener" class="paginated-link"
-									data-index="{{ loop.index0 }}" onclick="event.stopPropagation();">{{ link.text
+									data-index="{{ loop.index0 }}" onclick="event.stopPropagation();">{{ link_dot(link.url, system._status_urls) }}{{ link.text
 									}}</a>
 								{% endfor %}
 							</div>
@@ -166,7 +167,7 @@
 						{% else %}
 						<div class="element">
 							{% for link in system.links %}
-							<a href="{{ link.url }}" target="_blank" rel="noopener">{{ link.text }}</a>
+							<a href="{{ link.url }}" target="_blank" rel="noopener">{{ link_dot(link.url, system._status_urls) }}{{ link.text }}</a>
 							{% endfor %}
 						</div>
 						{% endif %}
@@ -198,6 +199,17 @@
 			});
 			container.querySelector('.prev').disabled = (page === 0);
 			container.querySelector('.next').disabled = (page >= totalPages - 1);
+			markArrows(container);
+		}
+
+		// Mark an arrow when a link that does not answer is hidden behind it
+		function markArrows(container) {
+			const links = Array.from(container.querySelectorAll('.paginated-link'));
+			const first = links.findIndex(link => link.classList.contains('visible'));
+			const last = links.findLastIndex(link => link.classList.contains('visible'));
+			const isDown = link => link.querySelector('.link-dot.is-down');
+			container.querySelector('.prev').classList.toggle('has-problem', links.slice(0, first).some(isDown));
+			container.querySelector('.next').classList.toggle('has-problem', links.slice(last + 1).some(isDown));
 		}
 
 		document.addEventListener('DOMContentLoaded', () => {
@@ -231,6 +243,18 @@
 		});
 
 		// ========== SERVICE STATUS ==========
+		// Green: all links work. Yellow with a number: that many links do not answer. Red: none of them answers.
+		function showCardStatus(dot, results) {
+			const down = results.filter(works => works === false).length;
+			const known = results.every(works => typeof works === 'boolean');
+			dot.classList.toggle('is-up', known && down === 0);
+			dot.classList.toggle('is-partial', known && down > 0 && down < results.length);
+			dot.classList.toggle('is-down', known && down === results.length);
+			dot.dataset.down = down;
+			dot.setAttribute('aria-label', !known ? 'Checking' : down === 0 ? 'Works'
+				: down === results.length ? 'Does not answer' : `${down} of ${results.length} links do not answer`);
+		}
+
 		async function updateStatus() {
 			const dots = document.querySelectorAll('.status-dot');
 			if (!dots.length) return;
@@ -242,12 +266,14 @@
 					const response = await fetch('/status?page=' + encodeURIComponent({{ current_page.id|tojson }}));
 					if (response.ok) result = await response.json();
 				} catch { /* the NewTab server itself does not answer, so nothing is known */ }
-				dots.forEach(dot => {
+				dots.forEach(dot => showCardStatus(dot, JSON.parse(dot.dataset.urls).map(url => result[url])));
+				document.querySelectorAll('.link-dot').forEach(dot => {
 					const works = result[dot.dataset.url];
 					dot.classList.toggle('is-up', works === true);
 					dot.classList.toggle('is-down', works === false);
 					dot.setAttribute('aria-label', works === true ? 'Works' : works === false ? 'Does not answer' : 'Checking');
 				});
+				document.querySelectorAll('.paginated-links').forEach(markArrows);
 				if (Object.values(result).includes(null)) wait = 2000;
 			}
 			clearTimeout(updateStatus.timer);
@@ -288,17 +314,18 @@
 			// The version changes after each save, so wait for it before the next drag
 			if (sortableInstance) sortableInstance.option('disabled', true);
 			const cards = document.querySelectorAll('#gridContainer > .card-wrapper');
-			const order = Array.from(cards).map(c => parseInt(c.dataset.index));
+			const order = Array.from(cards).map(c => c.dataset.id);
 			fetch('/api/reorder', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
 				body: JSON.stringify({ order, page: {{ current_page.id|tojson }}, version: cardsVersion })
 			}).then(async r => {
-				if (!r.ok) {
-					alert('The new order was not saved, because the cards were changed in another window. The page will reload.');
-					window.location.reload();
+				if (r.ok) {
+					cardsVersion = (await r.json()).version || cardsVersion;
 				} else {
-					cardsVersion = (await r.json()).version;
+					const reason = (await r.json().catch(() => ({}))).error || `error ${r.status}`;
+					alert(`The new order was not saved (${reason}). The page will reload.`);
+					window.location.reload();
 				}
 			}).catch(() => {
 				alert('The new order was not saved. Check that the server is running.');

@@ -124,7 +124,7 @@
 
                 <div id="cardsBody" class="sort-list">
                     {% for system in systems %}
-                    <div class="card-row list-row" data-index="{{ loop.index0 }}" data-name="{{ system.name }}"
+                    <div class="card-row list-row" data-index="{{ loop.index0 }}" data-id="{{ system.id }}" data-name="{{ system.name }}"
                         data-pages='{{ system.pages|tojson }}'
                         data-page-order='{{ system.get('page_order', {})|tojson }}'
                         data-search="{{ system.name|lower }} {{ (system.tags or [system.tag or ''])|join(' ')|lower }} {% for l in system.links %}{{ l.text|lower }} {{ l.url|lower }} {% endfor %}">
@@ -511,7 +511,7 @@
                 <section class="settings-section">
                     <div class="settings-section-head">
                         <h3>Service status</h3>
-                        <p>A green dot on a card means the service works. A red dot means it does not answer.</p>
+                        <p>Green: all links of the card work. Yellow: some do not answer, and the number says how many. Red: none answers. The back of the card shows which.</p>
                     </div>
                     <div class="settings-section-body">
                         <label class="checkbox-label">
@@ -519,7 +519,7 @@
                                 {% if settings.status_enabled %}checked{% endif %}>
                             Show status dots
                         </label>
-                        <small class="settings-hint">The first link of each card is checked about once a minute, by the
+                        <small class="settings-hint">Every link of a card is checked on its own about once a minute, by the
                             computer that runs NewTab. In Docker, "localhost" is the container itself, so use the real
                             address of the service. To hide the dot on one card, edit that card.</small>
                     </div>
@@ -1274,18 +1274,18 @@
             const page = document.getElementById('pageFilter').value;
             // Hidden (filtered out) cards keep their places; the visible ones trade places among themselves
             const visible = Array.from(list.querySelectorAll('.card-row:not([hidden])'));
-            const order = visible.map(row => parseInt(row.dataset.index));
+            const order = visible.map(row => row.dataset.id);
             const before = [...visible].sort(byPageOrder(page));
             if (!page || visible.every((row, i) => row === before[i])) return sortCardRows();
 
             const result = await postOrder('/api/reorder', { order, page, version: cardsVersion });
             if (result) {
                 list.querySelectorAll('.card-row').forEach(row => {
-                    const place = result.order.indexOf(parseInt(row.dataset.index));
+                    const place = result.cards.indexOf(row.dataset.id);
                     if (place === -1) return;
                     row.dataset.pageOrder = JSON.stringify({ ...JSON.parse(row.dataset.pageOrder), [page]: place });
                 });
-                cardsVersion = result.version;
+                cardsVersion = result.version || cardsVersion;
                 document.querySelector('#systemForm [name="version"]').value = cardsVersion;
             }
             sortCardRows(); // after a failure this puts the rows back
@@ -1392,8 +1392,8 @@
             }
 
             // Edit link from the dashboard
-            const editMatch = window.location.hash.match(/^#edit-(\d+)$/);
-            const editRow = editMatch && document.querySelector(`.card-row[data-index="${editMatch[1]}"]`);
+            const editMatch = window.location.hash.match(/^#edit-(\w+)$/);
+            const editRow = editMatch && document.querySelector(`.card-row[data-id="${editMatch[1]}"]`);
             if (editRow) {
                 editSystem(editRow.querySelector('.edit-btn'));
             } else {

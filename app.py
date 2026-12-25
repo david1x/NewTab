@@ -94,7 +94,20 @@ def normalize_data(data):
                 isinstance(link, dict) and isinstance(link.get('text'), str) and isinstance(link.get('url'), str)
                 for link in system['links']):
             raise ValueError(f'Card "{system["name"]}" has links that are not valid')
+    add_card_ids(data['systems'])
     return data
+
+def add_card_ids(systems):
+    """Give an id to cards from older versions. It is computed from the card, so it stays the same
+    on every load until the next save writes it to the file."""
+    used = set()
+    for i, system in enumerate(systems):
+        card_id = system.get('id')
+        if not isinstance(card_id, str) or not card_id or card_id in used:
+            text = json.dumps([i, system['name'], system['links']])
+            card_id = hashlib.sha256(text.encode()).hexdigest()[:16]
+            system['id'] = card_id
+        used.add(card_id)
 
 def read_data_file(path):
     with open(path, 'r', encoding='utf-8') as f:
@@ -182,7 +195,7 @@ STATUS_TIMEOUT = 5
 status_results = {}  # address -> (time of the check, True when the service answered)
 status_running = set()
 status_lock = threading.Lock()
-status_pool = ThreadPoolExecutor(max_workers=16)
+status_pool = ThreadPoolExecutor(max_workers=32)
 
 # Many internal services use a self-signed certificate. The check sends no private data,
 # so it only needs to know that something answers.
@@ -190,12 +203,11 @@ status_ssl_context = ssl.create_default_context()
 status_ssl_context.check_hostname = False
 status_ssl_context.verify_mode = ssl.CERT_NONE
 
-def status_url(system):
-    """The address that shows if the service of a card works: its first link"""
-    if not system.get('show_status', True) or not system['links']:
-        return None
-    url = system['links'][0]['url']
-    return url if re.match(r'https?://', url, re.IGNORECASE) else None
+def status_urls(system):
+    """The links of a card that can be checked, each one on its own"""
+    if not system.get('show_status', True):
+        return []
+    return [link['url'] for link in system['links'] if re.match(r'https?://', link['url'], re.IGNORECASE)]
 
 def service_answers(url):
     """True when the server gives any answer except a server error. A login page or a redirect also counts."""
@@ -325,6 +337,7 @@ def get_card_from_form(current_image='generic.png'):
         if url:
             links.append({'text': text.strip() or link_label(url), 'url': url})
     return {
+        'id': uuid.uuid4().hex,
         'name': form.get('name', '').strip() or 'New Card',
         'tags': [t.strip() for t in form.get('tag', '').split(',') if t.strip()],
         **get_style_from_form(),
@@ -357,7 +370,7 @@ def index():
 
     
     # The cards of this page in its own order, with their positions in the main list
-    filtered = [{**systems[i], '_index': i, '_status_url': status_url(systems[i]) if settings['status_enabled'] else None}
+    filtered = [{**systems[i], '_index': i, '_status_urls': status_urls(systems[i]) if settings['status_enabled'] else []}
                 for i in page_card_indexes(systems, page_id)]
     
     current_page = next((p for p in pages if p['id'] == page_id), {'id': 'default', 'name': 'Home'})
@@ -368,7 +381,7 @@ def index():
 @app.route('/status')
 def status():
     """
-    Show which services of a page answer
+    Show which links on the cards of a page answer
     ---
     parameters:
       - name: page
@@ -385,7 +398,7 @@ def status():
         return jsonify({})
     page_id = request.args.get('page', 'default')
     # Only addresses of saved cards are checked, never an address from the request
-    urls = {status_url(s) for s in data['systems'] if page_id in s['pages']} - {None}
+    urls = {url for s in data['systems'] if page_id in s['pages'] for url in status_urls(s)}
     response = jsonify({url: get_status(url) for url in urls})
     response.headers['Cache-Control'] = 'no-store'
     return response
@@ -507,8 +520,10 @@ def reorder():
           properties:
             order:
               type: array
-              description: Positions of cards in the main list, in the new order. Cards left out keep their places.
-              items: {type: integer}
+              description: >
+                IDs of cards, in the new order; this needs "page". Cards left out keep their places, and IDs of cards
+                that are no longer on the page are ignored. Positions of cards in the main list also work.
+              items: {type: string}
             page:
               type: string
               description: The ID of the page. Without it, the main list itself is reordered.
@@ -527,11 +542,16 @@ def reorder():
     data = load_data()
     systems = data['systems']
 
-    if is_stale(systems, payload.get('version') if isinstance(payload, dict) else None):
-        return jsonify({'success': False, 'error': 'The cards were changed in another window'}), 409
-
+    stale = is_stale(systems, payload.get('version') if isinstance(payload, dict) else None)
     page_id = payload.get('page') if isinstance(payload, dict) else None
     current = range(len(systems)) if page_id is None else page_card_indexes(systems, page_id)
+    if page_id is not None and isinstance(order, list) and order and all(isinstance(i, str) for i in order):
+        # An id always means the same card, so the order is safe to use even from an outdated page
+        places = {systems[i]['id']: i for i in current}
+        order = [places[card_id] for card_id in order if card_id in places]
+    elif stale:
+        return jsonify({'success': False, 'error': 'The cards were changed in another window'}), 409
+
     # The order may hold only some of the cards; those cards trade places among themselves
     valid = (isinstance(order, list)
              and all(type(i) is int and i in current for i in order)
@@ -545,7 +565,11 @@ def reorder():
         for place, i in enumerate(new_order):
             systems[i].setdefault('page_order', {})[page_id] = place
         save_data(data)
-        return jsonify({'success': True, 'version': cards_version(systems), 'order': new_order})
+        result = {'success': True, 'order': new_order, 'cards': [systems[i]['id'] for i in new_order]}
+        # An outdated page keeps its old version, so it still cannot delete or edit a card by a wrong position
+        if not stale:
+            result['version'] = cards_version(systems)
+        return jsonify(result)
 
     for target, card in zip(sorted(order), [systems[i] for i in order]):
         systems[target] = card
@@ -713,7 +737,7 @@ def update_system(id):
     
     if 0 <= id < len(systems):
         old = systems[id]
-        systems[id] = get_card_from_form(old['image'])
+        systems[id] = {**get_card_from_form(old['image']), 'id': old['id']}
         # Keep the place of the card on the pages it stays on
         page_order = {p: place for p, place in old.get('page_order', {}).items() if p in systems[id]['pages']}
         if page_order:
@@ -833,6 +857,7 @@ def duplicate_system(id):
         return back_to_admin('stale')
     if 0 <= id < len(systems):
         new_system = copy.deepcopy(systems[id])
+        new_system['id'] = uuid.uuid4().hex
         new_system['name'] += ' (Copy)'
         systems.insert(id + 1, new_system)
         save_data(data)
